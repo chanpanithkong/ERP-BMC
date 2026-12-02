@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -37,6 +35,7 @@ services:
       retries: 5
 
   minio:
+    profiles: ["object-storage"]
     image: minio/minio:latest
     container_name: sme_erp_minio
     restart: unless-stopped
@@ -61,7 +60,7 @@ services:
       dockerfile: Dockerfile
     container_name: sme_erp_backend
     restart: unless-stopped
-    command: gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 4 -b 0.0.0.0:8000
+    command: gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 1 -b 0.0.0.0:8000
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-erp_app}:${DB_PASSWORD:-erp_secret_change_me}@postgres:5432/${POSTGRES_DB:-sme_erp_prod}
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secret_change_me}@redis:6379/0
@@ -106,9 +105,7 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev_jwt_secret_key_change_in_production_32chars_min}
       TZ: ${DEFAULT_TZ:-Asia/Phnom_Penh}
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
+      backend:
         condition: service_healthy
 
   frontend:

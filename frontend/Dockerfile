@@ -12,9 +12,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV TZ=Asia/Phnom_Penh
 COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/public ./public 2>/dev/null || true
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/next.config.mjs ./
+RUN mkdir -p public
 EXPOSE 3000
 CMD ["npm", "run", "start"]
