@@ -110,7 +110,7 @@ async def test_mfa_lockout_and_confidentiality_masking(client: AsyncClient):
         assert r.status_code == 401
     r5 = await client.post("/api/v1/auth/login", json={"username_or_email": "accountant", "password": "WrongPassword!"})
     assert r5.status_code == 423
-    assert r5.json()["code"] == "ERR_ACCOUNT_LOCKED"
+    assert r5.json()["error"]["code"] == "ACCOUNT_LOCKED"
 
     # Confidentiality masking: Admin (Owner) sees salary; Cashier sees ***MASKED*** on product standard_cost (FR-020)
     admin_auth = await login_as(client, "admin", "Admin@2026!")

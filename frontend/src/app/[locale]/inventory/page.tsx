@@ -2,9 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
+import { Package } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
+import { Alert, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface BalanceRow {
@@ -27,25 +30,10 @@ interface LedgerRow {
   posted_at: string;
 }
 
-const balCols: ColumnDef<BalanceRow>[] = [
-  { accessorKey: 'product_id', header: 'Product ID' },
-  { accessorKey: 'qty_on_hand', header: 'On Hand' },
-  { accessorKey: 'qty_reserved', header: 'Reserved' },
-  { accessorKey: 'qty_available', header: 'Available' },
-  { accessorKey: 'wac_unit_cost', header: 'WAC Unit Cost ($)' },
-];
-
-const ledgerCols: ColumnDef<LedgerRow>[] = [
-  { accessorKey: 'doc_no', header: 'Document' },
-  { accessorKey: 'txn_type', header: 'Type' },
-  { accessorKey: 'qty_delta', header: 'Qty Delta' },
-  { accessorKey: 'unit_cost_base', header: 'Unit Cost' },
-  { accessorKey: 'total_cost_base', header: 'Total Cost' },
-  { accessorKey: 'running_qty_on_hand', header: 'Running On-Hand' },
-  { accessorKey: 'posted_at', header: 'Posted At' },
-];
-
 export default function InventoryPage() {
+  const t = useTranslations('pages.inventory');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
   const qc = useQueryClient();
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
@@ -55,8 +43,8 @@ export default function InventoryPage() {
 
   const { data: balances } = useQuery({ queryKey: ['inv-balances'], queryFn: () => apiFetch<BalanceRow[]>('/inventory/balances') });
   const { data: ledger } = useQuery({ queryKey: ['inv-ledger'], queryFn: () => apiFetch<LedgerRow[]>('/inventory/ledger') });
-  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string }>>('/wms/warehouses') });
-  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string }> }>('/mdm/products?limit=50') });
+  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
+  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
 
   const adjustStock = useMutation({
     mutationFn: () =>
@@ -78,46 +66,65 @@ export default function InventoryPage() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  const balCols: ColumnDef<BalanceRow>[] = [
+    { accessorKey: 'product_id', header: t('productId') },
+    { accessorKey: 'qty_on_hand', header: t('onHand') },
+    { accessorKey: 'qty_reserved', header: t('reserved') },
+    { accessorKey: 'qty_available', header: t('available') },
+    { accessorKey: 'wac_unit_cost', header: t('wacCost') },
+  ];
+
+  const ledgerCols: ColumnDef<LedgerRow>[] = [
+    { accessorKey: 'doc_no', header: t('document') },
+    { accessorKey: 'txn_type', header: tCommon('status') },
+    { accessorKey: 'qty_delta', header: t('qtyDelta') },
+    { accessorKey: 'unit_cost_base', header: t('unitCostCol') },
+    { accessorKey: 'total_cost_base', header: t('totalCost') },
+    { accessorKey: 'running_qty_on_hand', header: t('runningOnHand') },
+    { accessorKey: 'posted_at', header: t('postedAt') },
+  ];
+
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold">Inventory & Warehouse Management (M09–M10)</h1>
-          <p className="text-xs text-muted-foreground">FIFO / WAC Perpetual Valuation, Row-Locked Reservations & Immutable Stock Ledger</p>
-        </div>
+        <PageHeader icon={Package} title={t('title')} description={t('desc')} />
 
-        {err && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+        {err && <Alert tone="danger">{err}</Alert>}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            adjustStock.mutate();
-          }}
-          className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-5"
-        >
-          <select value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {warehouses?.map((w) => (
-              <option key={w.id} value={w.id}>{w.name_en}</option>
-            ))}
-          </select>
-          <select value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {products?.items.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name_en}</option>
-            ))}
-          </select>
-          <input value={qtyDelta} onChange={(e) => setQtyDelta(e.target.value)} placeholder="Qty (+/-)" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="Unit Cost ($)" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <button type="submit" className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            Post Stock Adjustment
-          </button>
-        </form>
+        <Card className="p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              adjustStock.mutate();
+            }}
+            className="grid gap-3 sm:grid-cols-5"
+          >
+            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+              {warehouses?.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+              {products?.items.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <Input value={qtyDelta} onChange={(e) => setQtyDelta(e.target.value)} placeholder={t('qtyDelta')} />
+            <Input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} />
+            <Button type="submit">{t('postAdj')}</Button>
+          </form>
+        </Card>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Stock Balances</h2>
+          <h2 className="text-sm font-semibold">{t('balancesTitle')}</h2>
           <DataTable columns={balCols} data={balances || []} />
         </div>
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Immutable Stock Ledger</h2>
+          <h2 className="text-sm font-semibold">{t('ledgerTitle')}</h2>
           <DataTable columns={ledgerCols} data={ledger || []} />
         </div>
       </div>

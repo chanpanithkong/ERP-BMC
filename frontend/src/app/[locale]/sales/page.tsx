@@ -2,11 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { FileText } from 'lucide-react';
+import { FileText, ShoppingCart } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { apiFetch } from '@/lib/api';
+import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { apiFetch, getTaxInvoicePdfUrl } from '@/lib/api';
 
 interface InvoiceRow {
   id: string;
@@ -29,6 +31,9 @@ interface OrderRow {
 }
 
 export default function SalesPage() {
+  const t = useTranslations('pages.sales');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
   const qc = useQueryClient();
   const [customerId, setCustomerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -39,9 +44,9 @@ export default function SalesPage() {
 
   const { data: invoices } = useQuery({ queryKey: ['sales-invoices'], queryFn: () => apiFetch<InvoiceRow[]>('/sales/invoices') });
   const { data: orders } = useQuery({ queryKey: ['sales-orders'], queryFn: () => apiFetch<OrderRow[]>('/sales/orders') });
-  const { data: customers } = useQuery({ queryKey: ['crm-customers'], queryFn: () => apiFetch<{ items: Array<{ id: string; name_en: string }> }>('/crm/customers?limit=50') });
-  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string }>>('/wms/warehouses') });
-  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; sales_price: string }> }>('/mdm/products?limit=50') });
+  const { data: customers } = useQuery({ queryKey: ['crm-customers'], queryFn: () => apiFetch<{ items: Array<{ id: string; name_en: string; name_km: string }> }>('/crm/customers?limit=50') });
+  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
+  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string; sales_price: string }> }>('/mdm/products?limit=50') });
 
   const createSo = useMutation({
     mutationFn: () =>
@@ -53,14 +58,7 @@ export default function SalesPage() {
           order_date: new Date().toISOString().slice(0, 10),
           currency: 'USD',
           fx_rate_to_base: '1.00000000',
-          lines: [
-            {
-              product_id: productId || products?.items[0]?.id,
-              qty,
-              unit_price_txn: unitPrice,
-              tax_rate_pct: '10.000',
-            },
-          ],
+          lines: [{ product_id: productId || products?.items[0]?.id, qty, unit_price_txn: unitPrice, tax_rate_pct: '10.000' }],
         }),
       }),
     onSuccess: () => {
@@ -80,8 +78,7 @@ export default function SalesPage() {
   });
 
   const postInv = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/sales/invoices/${id}/post`, { method: 'POST', idempotencyKey: crypto.randomUUID() }),
+    mutationFn: (id: string) => apiFetch(`/sales/invoices/${id}/post`, { method: 'POST', idempotencyKey: crypto.randomUUID() }),
     onSuccess: () => {
       setErr('');
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
@@ -90,54 +87,48 @@ export default function SalesPage() {
   });
 
   const soColumns: ColumnDef<OrderRow>[] = [
-    { accessorKey: 'doc_no', header: 'SO No' },
-    { accessorKey: 'order_date', header: 'Date' },
-    { accessorKey: 'currency', header: 'CCY' },
-    { accessorKey: 'total_txn', header: 'Total' },
-    { accessorKey: 'status', header: 'Status' },
+    { accessorKey: 'doc_no', header: t('soNo'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.doc_no}</span> },
+    { accessorKey: 'order_date', header: tCommon('date') },
+    { accessorKey: 'currency', header: tCommon('currency') },
+    { accessorKey: 'total_txn', header: tCommon('total'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_txn).toFixed(2)}</span> },
+    { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'act',
-      header: 'Workflow',
+      header: t('workflow'),
       cell: ({ row }) =>
         row.original.status === 'DRAFT' ? (
-          <button
-            onClick={() => confirmSo.mutate(row.original.id)}
-            className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white"
-          >
-            Confirm & Reserve
-          </button>
+          <Button size="sm" variant="success" onClick={() => confirmSo.mutate(row.original.id)}>
+            {t('confirmReserve')}
+          </Button>
         ) : null,
     },
   ];
 
   const invColumns: ColumnDef<InvoiceRow>[] = [
-    { accessorKey: 'doc_no', header: 'Invoice No' },
+    { accessorKey: 'doc_no', header: t('invNo'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.doc_no}</span> },
     { accessorKey: 'invoice_type', header: 'Type' },
-    { accessorKey: 'invoice_date', header: 'Date' },
-    { accessorKey: 'currency', header: 'CCY' },
-    { accessorKey: 'total_amount_txn', header: 'Total' },
-    { accessorKey: 'balance_due_txn', header: 'Balance Due' },
-    { accessorKey: 'status', header: 'Status' },
+    { accessorKey: 'invoice_date', header: tCommon('date') },
+    { accessorKey: 'currency', header: tCommon('currency') },
+    { accessorKey: 'total_amount_txn', header: tCommon('total'), cell: ({ row }) => <span className="tabular">{row.original.total_amount_txn}</span> },
+    { accessorKey: 'balance_due_txn', header: t('balanceDue'), cell: ({ row }) => <span className="tabular">{row.original.balance_due_txn}</span> },
+    { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'actions',
-      header: 'Actions',
+      header: tCommon('actions'),
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
           {row.original.status === 'DRAFT' && (
-            <button
-              onClick={() => postInv.mutate(row.original.id)}
-              className="rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground"
-            >
-              Post GL
-            </button>
+            <Button size="sm" onClick={() => postInv.mutate(row.original.id)}>
+              {t('postGl')}
+            </Button>
           )}
           <a
-            href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'}/documents/tax-invoice/${row.original.id}/pdf`}
+            href={getTaxInvoicePdfUrl(row.original.id)}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+            className="inline-flex h-8 items-center gap-1 rounded-md border bg-card px-3 text-xs font-medium hover:bg-accent"
           >
-            <FileText className="h-3 w-3" /> PDF
+            <FileText className="size-3.5" /> {t('pdf')}
           </a>
         </div>
       ),
@@ -147,58 +138,60 @@ export default function SalesPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold">Sales & Tax Invoices (M06)</h1>
-          <p className="text-xs text-muted-foreground">Quotations, Credit-Checked Sales Orders, Deliveries & GDT Bilingual Tax Invoices</p>
-        </div>
+        <PageHeader icon={ShoppingCart} title={t('title')} description={t('desc')} />
 
-        {err && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+        {err && <Alert tone="danger">{err}</Alert>}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            createSo.mutate();
-          }}
-          className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-6"
-        >
-          <select value={customerId || customers?.items[0]?.id || ''} onChange={(e) => setCustomerId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {customers?.items.map((c) => (
-              <option key={c.id} value={c.id}>{c.name_en}</option>
-            ))}
-          </select>
-          <select value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {warehouses?.map((w) => (
-              <option key={w.id} value={w.id}>{w.name_en}</option>
-            ))}
-          </select>
-          <select
-            value={productId || products?.items[0]?.id || ''}
-            onChange={(e) => {
-              setProductId(e.target.value);
-              const found = products?.items.find((x) => x.id === e.target.value);
-              if (found) setUnitPrice(found.sales_price);
+        <Card className="p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createSo.mutate();
             }}
-            className="rounded border border-border bg-background px-2 py-1.5 text-xs"
+            className="grid gap-3 sm:grid-cols-6"
           >
-            {products?.items.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name_en}</option>
-            ))}
-          </select>
-          <input value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <input value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder="Unit Price" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <button type="submit" className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            + New Sales Order
-          </button>
-        </form>
+            <NativeSelect value={customerId || customers?.items[0]?.id || ''} onChange={(e) => setCustomerId(e.target.value)}>
+              {customers?.items.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {locale === 'km' && c.name_km ? c.name_km : c.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+              {warehouses?.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              value={productId || products?.items[0]?.id || ''}
+              onChange={(e) => {
+                setProductId(e.target.value);
+                const found = products?.items.find((x) => x.id === e.target.value);
+                if (found) setUnitPrice(found.sales_price);
+              }}
+            >
+              {products?.items.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <Input value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} />
+            <Input value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={t('unitPrice')} />
+            <Button type="submit">{t('newSo')}</Button>
+          </form>
+        </Card>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Sales Orders</h2>
-          <DataTable columns={soColumns} data={orders || []} searchPlaceholder="Search SO doc no..." />
+          <h2 className="text-sm font-semibold">{t('ordersTitle')}</h2>
+          <DataTable columns={soColumns} data={orders || []} />
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Tax Invoices & Credit Notes</h2>
-          <DataTable columns={invColumns} data={invoices || []} searchPlaceholder="Search invoice doc no..." />
+          <h2 className="text-sm font-semibold">{t('invoicesTitle')}</h2>
+          <DataTable columns={invColumns} data={invoices || []} />
         </div>
       </div>
     </ErpShell>

@@ -24,14 +24,22 @@ from app.modules.accounting.models import (
     AccBankAccount,
     AccBankReconciliation,
     AccBankStatementLine,
+    AccFxRevaluationRun,
     AccJournalEntry,
     AccJournalLine,
     AccPayment,
+    AccTaxLedgerEntry,
+    ArCollectionActivity,
+    ArCustomerRefund,
+    CashClosing,
 )
 from app.modules.purchasing.models import PurSupplierBill
 from app.modules.sales.models import SalesInvoice
 
-router = APIRouter(prefix="/accounting", tags=["M13-M16 Accounting, AR, AP & Banking"])
+router = APIRouter(prefix="/accounting", tags=["M13 Accounting & GL"])
+receivables_router = APIRouter(prefix="/receivables", tags=["M14 Accounts Receivable"])
+payables_router = APIRouter(prefix="/payables", tags=["M15 Accounts Payable"])
+cash_router = APIRouter(prefix="/cash", tags=["M16 Cash & Banking"])
 
 
 class AccountCreate(BaseModel):
@@ -559,3 +567,105 @@ async def cash_flow_statement(ctx: CurrentUserContext = Depends(get_current_user
         "total_outflow": str(total_outflow),
         "net_cash_flow": str(round_money(total_inflow - total_outflow)),
     }
+
+
+POSTING_RULES_28 = [
+    {"code": "PR-01", "event": "Sales Delivery Post (Goods Issue)", "dr": "5100 COGS", "cr": "1310 Merchandise Inventory"},
+    {"code": "PR-02", "event": "Sales Invoice Post", "dr": "1210 Accounts Receivable", "cr": "4100 Sales Revenue + 2210 Output VAT"},
+    {"code": "PR-03", "event": "Sales Credit Note / Return", "dr": "4190 Sales Returns + 2210 Output VAT", "cr": "1210 Accounts Receivable"},
+    {"code": "PR-04", "event": "Customer Receipt Allocation", "dr": "1110/1120 Cash/Bank", "cr": "1210 Accounts Receivable"},
+    {"code": "PR-05", "event": "Customer Advance / Deposit", "dr": "1110/1120 Cash/Bank", "cr": "2140 Customer Advances"},
+    {"code": "PR-06", "event": "Customer Advance Settlement", "dr": "2140 Customer Advances", "cr": "1210 Accounts Receivable"},
+    {"code": "PR-07", "event": "POS Cash/KHQR Sale Post", "dr": "1110/1130 Cash/KHQR", "cr": "4100 Sales Revenue + 2210 VAT (+COGS/Inv)"},
+    {"code": "PR-08", "event": "POS Shift Cash Over/Short", "dr": "6900 Rounding/Over-Short (or 1110)", "cr": "1110 Cash (or 6900)"},
+    {"code": "PR-09", "event": "Goods Receipt (GRN) Post", "dr": "1310 Merchandise Inventory", "cr": "2120 GRNI Clearing"},
+    {"code": "PR-10", "event": "Supplier Bill Post (Matched)", "dr": "2120 GRNI Clearing + 1250 Input VAT", "cr": "2110 Accounts Payable"},
+    {"code": "PR-11", "event": "Purchase Price Variance (PPV)", "dr": "5110 Purchase Price Variance", "cr": "2120 GRNI Clearing"},
+    {"code": "PR-12", "event": "Supplier Payment", "dr": "2110 Accounts Payable", "cr": "1110/1120 Cash/Bank"},
+    {"code": "PR-13", "event": "Vendor Prepayment", "dr": "1260 Vendor Prepayments", "cr": "1120 Bank"},
+    {"code": "PR-14", "event": "Inventory Adjustment (Loss/Gain)", "dr": "5200/1310 Inv Adj/Inv", "cr": "1310/5120 Inv/Inv Gain"},
+    {"code": "PR-15", "event": "Inter-Warehouse Transfer Dispatch", "dr": "1350 Inventory In-Transit", "cr": "1310 Source Warehouse Inv"},
+    {"code": "PR-16", "event": "Inter-Warehouse Transfer Receipt", "dr": "1310 Dest Warehouse Inv", "cr": "1350 Inventory In-Transit"},
+    {"code": "PR-17", "event": "Landed Cost Capitalization", "dr": "1310 Inventory", "cr": "2120 GRNI / 2110 Freight AP"},
+    {"code": "PR-18", "event": "MFG Material Issue to WIP", "dr": "1320 Work In Progress", "cr": "1310 Raw/Merchandise Inv"},
+    {"code": "PR-19", "event": "MFG Finished Goods Completion", "dr": "1330 Finished Goods", "cr": "1320 WIP + 5300 Mfg Absorption"},
+    {"code": "PR-20", "event": "Payroll Run Post (Accrual)", "dr": "6110 Salaries + 6120 NSSF ER", "cr": "2151 Salaries + 2152 ToS + 2153 NSSF"},
+    {"code": "PR-21", "event": "Payroll Disbursement", "dr": "2151 Salaries Payable", "cr": "1120 Bank"},
+    {"code": "PR-22", "event": "GDT Tax & NSSF Remittance", "dr": "2152 ToS + 2153 NSSF + 2210 Net VAT", "cr": "1120 Bank"},
+    {"code": "PR-23", "event": "Employee Expense Claim Post", "dr": "6210 Operating Expense", "cr": "2130 Expense Claims Payable"},
+    {"code": "PR-24", "event": "Fixed Asset Capitalization", "dr": "1520/1500 Fixed Assets", "cr": "2110 AP / 1120 Bank"},
+    {"code": "PR-25", "event": "Monthly Depreciation Post", "dr": "6410 Depreciation Expense", "cr": "1590 Accumulated Depreciation"},
+    {"code": "PR-26", "event": "Fixed Asset Disposal Gain/Loss", "dr": "1120 Cash + 1590 Accum Depr", "cr": "1520 Asset + 4810 Gain (or Loss)"},
+    {"code": "PR-27", "event": "Realized FX Gain / Loss", "dr": "1120/2110 (or 6820 FX Loss)", "cr": "4820 Realized FX Gain (or AP/AR)"},
+    {"code": "PR-28", "event": "Unrealized FX Revaluation & Period Close", "dr": "AR/AP/Cash / Revenue", "cr": "4800/6820 / 3200 Retained Earnings"},
+]
+
+
+@router.get("/posting-rules")
+async def list_posting_rules(ctx: CurrentUserContext = Depends(get_current_user)):
+    """SRS Appendix F: 28 automated General Ledger posting rules (PR-01..PR-28)."""
+    enforce_permission(ctx, "accounting.view")
+    return POSTING_RULES_28
+
+
+@router.get("/fx-revaluation")
+async def list_fx_revaluations(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "accounting.view")
+    res = await db.execute(select(AccFxRevaluationRun).where(AccFxRevaluationRun.company_id == ctx.company_id).order_by(AccFxRevaluationRun.reval_date.desc()))
+    return [{"id": str(r.id), "reval_date": r.reval_date.isoformat(), "currency": r.currency, "closing_rate": str(r.closing_rate), "gain_loss_base": str(r.gain_loss_base), "status": r.status} for r in res.scalars().all()]
+
+
+@router.get("/tax-ledger")
+async def list_tax_ledger(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "accounting.view")
+    res = await db.execute(select(AccTaxLedgerEntry).where(AccTaxLedgerEntry.company_id == ctx.company_id).order_by(AccTaxLedgerEntry.posting_date.desc()).limit(200))
+    return [{"id": str(t.id), "tax_type": t.tax_type, "source_doc_type": t.source_doc_type, "posting_date": t.posting_date.isoformat(), "taxable_base": str(t.taxable_base), "tax_amount_base": str(t.tax_amount_base)} for t in res.scalars().all()]
+
+
+@receivables_router.get("/receipts")
+async def ar_list_receipts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "receivables.view")
+    res = await db.execute(select(AccPayment).where(AccPayment.company_id == ctx.company_id, AccPayment.payment_type == "RECEIPT").order_by(AccPayment.payment_date.desc()))
+    return [{"id": str(p.id), "doc_no": p.doc_no, "payment_date": p.payment_date.isoformat(), "currency": p.currency, "amount_base": str(p.amount_base), "status": p.status} for p in res.scalars().all()]
+
+
+@receivables_router.post("/receipts", status_code=201)
+async def ar_create_receipt(payload: PaymentCreateRequest, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    payload.payment_type = "RECEIPT"
+    payload.partner_type = "CUSTOMER"
+    return await create_payment(payload=payload, ctx=ctx, db=db)
+
+
+@receivables_router.get("/aging")
+async def ar_aging_report(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "receivables.view")
+    invs = (await db.execute(select(SalesInvoice).where(SalesInvoice.company_id == ctx.company_id, SalesInvoice.status.in_(["POSTED", "PARTIALLY_PAID"])))).scalars().all()
+    return [{"id": str(i.id), "doc_no": i.doc_no, "due_date": i.due_date.isoformat(), "balance_due_txn": str(i.balance_due_txn), "currency": i.currency} for i in invs]
+
+
+@payables_router.get("/bills")
+async def ap_list_bills(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "payables.view")
+    bills = (await db.execute(select(PurSupplierBill).where(PurSupplierBill.company_id == ctx.company_id).order_by(PurSupplierBill.bill_date.desc()))).scalars().all()
+    return [{"id": str(b.id), "doc_no": b.doc_no, "bill_date": b.bill_date.isoformat(), "due_date": b.due_date.isoformat(), "total_amount_base": str(b.total_amount_base), "balance_due_txn": str(b.balance_due_txn), "status": b.status, "match_status": b.match_status} for b in bills]
+
+
+@payables_router.get("/aging")
+async def ap_aging_report(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "payables.view")
+    bills = (await db.execute(select(PurSupplierBill).where(PurSupplierBill.company_id == ctx.company_id, PurSupplierBill.status.in_(["POSTED", "PARTIALLY_PAID"])))).scalars().all()
+    return [{"id": str(b.id), "doc_no": b.doc_no, "due_date": b.due_date.isoformat(), "balance_due_txn": str(b.balance_due_txn), "currency": b.currency} for b in bills]
+
+
+@cash_router.get("/accounts")
+async def cash_list_accounts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "cash.view")
+    accts = (await db.execute(select(AccBankAccount).where(AccBankAccount.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(a.id), "code": a.code, "name_en": a.name_en, "name_km": a.name_km, "account_kind": a.account_kind, "currency": a.currency} for a in accts]
+
+
+@cash_router.get("/closings")
+async def cash_list_closings(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "cash.view")
+    rows = (await db.execute(select(CashClosing).where(CashClosing.company_id == ctx.company_id).order_by(CashClosing.closing_date.desc()))).scalars().all()
+    return [{"id": str(c.id), "closing_date": c.closing_date.isoformat(), "expected_balance_base": str(c.expected_balance_base), "counted_balance_base": str(c.counted_balance_base), "variance_base": str(c.variance_base), "status": c.status} for c in rows]

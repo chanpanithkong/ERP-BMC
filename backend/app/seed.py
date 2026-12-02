@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import ROLE_MATRIX
 from app.core.security import hash_password
+from app.db.base import DEFAULT_TENANT_ID
 from app.modules.accounting.models import AccAccount, AccBankAccount, AccFiscalPeriod
 from app.modules.admin.models import SysSetting
 from app.modules.auth.models import AuthRole, AuthUser, AuthUserRole
@@ -14,7 +15,7 @@ from app.modules.crm.models import CrmCustomer
 from app.modules.hr.models import HrEmployee
 from app.modules.inventory.models import WmsBin, WmsWarehouse
 from app.modules.mdm.models import MdmPaymentMethod, MdmProduct, MdmTax, MdmUom
-from app.modules.org.models import OrgBranch, OrgCompany, OrgCostCenter, OrgDepartment
+from app.modules.org.models import OrgBranch, OrgCompany, OrgCostCenter, OrgDepartment, OrgTenant
 from app.modules.payroll.models import PayStatutoryConfig
 from app.modules.pos.models import PosTerminal
 from app.modules.purchasing.models import PurSupplier
@@ -51,16 +52,87 @@ STANDARD_COA = [
     ("6210", "General Operating Expense", "ចំណាយប្រតិបត្តិការទូទៅ", "EXPENSE", "DEBIT", False, None),
     ("6410", "Depreciation Expense", "ចំណាយរំលស់", "EXPENSE", "DEBIT", False, None),
     ("6820", "Realized FX Loss", "ខាតពីអត្រាប្តូរប្រាក់", "EXPENSE", "DEBIT", False, None),
+    # Additional SRS v1.0 Appendix F COA accounts
+    ("1111", "Cash on Hand (KHR)", "សាច់ប្រាក់ក្នុងដៃ (រៀល)", "ASSET", "DEBIT", True, "CASH"),
+    ("1122", "Bank Account (KHR)", "គណនីធនាគារ (រៀល)", "ASSET", "DEBIT", True, "CASH"),
+    ("1130", "Bakong KHQR Clearing", "គណនីទូទាត់ KHQR", "ASSET", "DEBIT", True, "CASH"),
+    ("1200", "Accounts Receivable (SRS Control)", "គណនីត្រូវទទួល (គណនីគ្រប់គ្រង)", "ASSET", "DEBIT", True, "AR"),
+    ("1300", "Inventory - Merchandise (SRS)", "សន្និធិទំនិញពាណិជ្ជកម្ម", "ASSET", "DEBIT", True, "INV"),
+    ("1320", "Inventory - Work In Progress", "សន្និធិកំពុងផលិត", "ASSET", "DEBIT", False, None),
+    ("1330", "Inventory - Finished Goods", "សន្និធិផលិតផលសម្រេច", "ASSET", "DEBIT", False, None),
+    ("1350", "Inventory In-Transit", "សន្និធិកំពុងដឹកជញ្ជូន", "ASSET", "DEBIT", False, None),
+    ("1400", "Input VAT (GDT)", "អាករលើតម្លៃបន្ថែមធាតុចូល", "ASSET", "DEBIT", False, None),
+    ("1410", "Prepayment of Tax on Income", "បុរេប្រទានពន្ធលើប្រាក់ចំណូល", "ASSET", "DEBIT", False, None),
+    ("1500", "Fixed Assets at Cost", "ទ្រព្យសកម្មរយៈពេលវែងតាមថ្លៃដើម", "ASSET", "DEBIT", False, None),
+    ("1600", "Employee Advances", "ប្រាក់បុរេប្រទានបុគ្គលិក", "ASSET", "DEBIT", False, None),
+    ("2100", "Accounts Payable (SRS Control)", "គណនីត្រូវបង់ (គណនីគ្រប់គ្រង)", "LIABILITY", "CREDIT", True, "AP"),
+    ("2150", "Customer Advances (SRS)", "ប្រាក់កក់អតិថិជន", "LIABILITY", "CREDIT", False, None),
+    ("2200", "Output VAT Payable (GDT)", "អាករលើតម្លៃបន្ថែមធាតុចេញ", "LIABILITY", "CREDIT", False, None),
+    ("2220", "Withholding Tax Payable", "ពន្ធកាត់ទុកត្រូវបង់", "LIABILITY", "CREDIT", False, None),
+    ("2230", "Tax on Salary & NSSF Payable", "ពន្ធប្រាក់បៀវត្ស និង ប.ស.ស ត្រូវបង់", "LIABILITY", "CREDIT", False, None),
+    ("2300", "Salaries Payable (Control)", "ប្រាក់បៀវត្សត្រូវបង់", "LIABILITY", "CREDIT", False, None),
+    ("2310", "Employee Expense Claims Payable", "សំណងចំណាយបុគ្គលិកត្រូវបង់", "LIABILITY", "CREDIT", False, None),
+    ("3300", "Current Year Earnings", "ប្រាក់ចំណេញឆ្នាំបច្ចុប្បន្ន", "EQUITY", "CREDIT", False, None),
+    ("4110", "Sales Returns & Allowances (SRS)", "ការបង្វិលទំនិញលក់", "REVENUE", "DEBIT", False, None),
+    ("4200", "Service & Project Revenue", "ចំណូលសេវាកម្ម និងគម្រោង", "REVENUE", "CREDIT", False, None),
+    ("4800", "Realized FX Gain (SRS)", "ចំណេញពីអត្រាប្តូរប្រាក់", "REVENUE", "CREDIT", False, None),
+    ("5110", "Purchase Price Variance", "ភាពខុសគ្នានៃតម្លៃទិញ", "COGS", "DEBIT", False, None),
+    ("5120", "Inventory Gain/Loss", "ចំណេញ/ខាតពីសន្និធិ", "COGS", "DEBIT", False, None),
+    ("5210", "Applied Labor & Overhead", "កម្លាំងពលកម្ម និងចំណាយផលិតកម្មបែងចែក", "COGS", "CREDIT", False, None),
+    ("6900", "Rounding / Cash Over-Short", "ការបង្គត់លេខ / សាច់ប្រាក់លើស-ខ្វះ", "EXPENSE", "DEBIT", False, None),
 ]
+
+
+async def _ensure_tenant_and_srs_coa(db: AsyncSession, company_id) -> None:
+    tenant = (await db.execute(select(OrgTenant).where(OrgTenant.id == DEFAULT_TENANT_ID))).scalar_one_or_none()
+    if not tenant:
+        db.add(
+            OrgTenant(
+                id=DEFAULT_TENANT_ID,
+                code="DEFAULT",
+                name="ICT BMC Default Enterprise Tenant",
+                plan_code="ENTERPRISE",
+                status="ACTIVE",
+            )
+        )
+        await db.flush()
+
+    existing_codes = set(
+        (await db.execute(select(AccAccount.code).where(AccAccount.company_id == company_id))).scalars().all()
+    )
+    for code, name_en, name_km, acct_type, norm, is_ctrl, sub in STANDARD_COA:
+        if code not in existing_codes:
+            db.add(
+                AccAccount(
+                    company_id=company_id,
+                    tenant_id=DEFAULT_TENANT_ID,
+                    code=code,
+                    name_en=name_en,
+                    name_km=name_km,
+                    account_type=acct_type,
+                    normal_balance=norm,
+                    is_control_account=is_ctrl,
+                    control_subledger=sub,
+                    currency="KHR" if "KHR" in name_en else "USD",
+                )
+            )
 
 
 async def seed_initial_data(db: AsyncSession) -> dict:
     """Idempotently seed baseline Cambodia SME-ERP company, COA, statutory tables, and demo users."""
     existing = (await db.execute(select(OrgCompany).where(OrgCompany.code == "ICT-BMC"))).scalar_one_or_none()
     if existing:
+        await _ensure_tenant_and_srs_coa(db, existing.id)
+        await db.commit()
         return {"status": "already_seeded", "company_id": str(existing.id)}
 
+    tenant = (await db.execute(select(OrgTenant).where(OrgTenant.id == DEFAULT_TENANT_ID))).scalar_one_or_none()
+    if not tenant:
+        db.add(OrgTenant(id=DEFAULT_TENANT_ID, code="DEFAULT", name="ICT BMC Default Enterprise Tenant"))
+        await db.flush()
+
     company = OrgCompany(
+        tenant_id=DEFAULT_TENANT_ID,
         code="ICT-BMC",
         legal_name_en="ICT BMC Enterprise Trading Co., Ltd.",
         legal_name_km="ក្រុមហ៊ុន អាយស៊ីធី ប៊ីអឹមស៊ី អ៊ិនធើប្រាយ ខូអិលធីឌី",

@@ -120,3 +120,72 @@ class WmsStockTransfer(CompanyScopedMixin, Base):
     qty: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     transferred_unit_cost: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False, default=Decimal("0.0000"))
     status: Mapped[str] = mapped_column(String(25), nullable=False, default="DRAFT")  # DRAFT, IN_TRANSIT, RECEIVED, CANCELLED
+
+
+class WmsQualityInspection(CompanyScopedMixin, Base):
+    __tablename__ = "quality_inspections"
+
+    source_type: Mapped[str] = mapped_column(String(30), nullable=False, default="GRN")
+    source_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    qty_inspected: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    qty_passed: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    qty_failed: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PASSED")
+
+
+class WmsPutawayTask(CompanyScopedMixin, Base):
+    __tablename__ = "putaway_tasks"
+
+    grn_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("wms_warehouses.id"), nullable=False)
+    bin_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("wms_bins.id"), nullable=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")
+
+
+class WmsPickList(CompanyScopedMixin, Base):
+    __tablename__ = "pick_lists"
+
+    sales_order_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("wms_warehouses.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="OPEN")
+
+
+class WmsPickListLine(CompanyScopedMixin, Base):
+    __tablename__ = "pick_list_lines"
+
+    pick_list_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pick_lists.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    bin_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("wms_bins.id"), nullable=True)
+    qty_to_pick: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    qty_picked: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+
+
+class WmsPackage(CompanyScopedMixin, Base):
+    __tablename__ = "packages"
+
+    delivery_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    package_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    weight_kg: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PACKED")
+
+
+class InvStockCount(CompanyScopedMixin, Base):
+    __tablename__ = "stock_counts"
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("wms_warehouses.id"), nullable=False)
+    count_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="DRAFT")
+
+
+class InvStockCountLine(CompanyScopedMixin, Base):
+    __tablename__ = "stock_count_lines"
+
+    stock_count_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("stock_counts.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    system_qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    counted_qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    variance_qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

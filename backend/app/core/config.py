@@ -31,7 +31,12 @@ class Settings(BaseSettings):
     LOGIN_LOCKOUT_MINUTES: int = 15
     IDLE_SESSION_TIMEOUT_MIN: int = 30
 
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

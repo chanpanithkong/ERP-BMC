@@ -1,9 +1,11 @@
 import base64
 import hashlib
+import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
 import jwt
 import pyotp
 from argon2 import PasswordHasher
@@ -14,11 +16,12 @@ from app.core.config import get_settings
 
 _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 
-PASSWORD_REGEX = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,}$")
+# SRS v1.0 (M02 / TS-002): >= 12 chars with uppercase, lowercase, digit, and special character
+PASSWORD_REGEX = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,}$")
 
 
 def validate_password_complexity(password: str) -> bool:
-    """FR-013: >= 10 chars with uppercase, lowercase, digit, and symbol."""
+    """FR-012 / TS-002: >= 12 chars with uppercase, lowercase, digit, and symbol."""
     return bool(PASSWORD_REGEX.match(password))
 
 
@@ -33,8 +36,21 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def check_password_not_reused(password: str, history: list[str], keep_last: int = 5) -> bool:
+    """SRS M02 / TS-002: Reject if password matches any of the last 5 historical password hashes."""
+    recent = list(history or [])[-keep_last:]
+    return not any(verify_password(password, old_hash) for old_hash in recent)
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def compute_audit_row_hash(prev_hash: str, entry: dict[str, Any]) -> str:
+    """SRS M02 / TS-010: SHA-256(prev_hash || canonical JSON) for tamper-evident audit chain."""
+    canonical = json.dumps(entry, sort_keys=True, separators=(",", ":"), default=str)
+    material = f"{prev_hash}|{canonical}".encode("utf-8")
+    return hashlib.sha256(material).hexdigest()
 
 
 def _get_fernet() -> Fernet:
@@ -77,7 +93,9 @@ def generate_backup_codes(count: int = 8) -> list[str]:
 def create_access_token(payload: dict[str, Any]) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
-    exp = now + timedelta(minutes=settings.JWT_ACCESS_TTL_MIN)
+    # SRS SEC: JWT lifetime <= 15 minutes
+    ttl_min = min(settings.JWT_ACCESS_TTL_MIN, 15)
+    exp = now + timedelta(minutes=ttl_min)
     to_encode = {
         **payload,
         "type": "access",
@@ -85,6 +103,10 @@ def create_access_token(payload: dict[str, Any]) -> str:
         "exp": int(exp.timestamp()),
         "jti": secrets.token_hex(16),
     }
+    if "company_id" in to_encode and "cid" not in to_encode:
+        to_encode["cid"] = to_encode["company_id"]
+    if "tenant_id" in to_encode and "tid" not in to_encode:
+        to_encode["tid"] = to_encode["tenant_id"]
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CompanyScopedMixin
@@ -31,3 +31,50 @@ class NtfNotification(CompanyScopedMixin, Base):
     link_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NtfTemplate(CompanyScopedMixin, Base):
+    __tablename__ = "notification_templates"
+
+    code: Mapped[str] = mapped_column(String(50), nullable=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="IN_APP")
+    subject_en: Mapped[str] = mapped_column(String(200), nullable=False)
+    subject_km: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    body_en: Mapped[str] = mapped_column(Text, nullable=False)
+    body_km: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class NtfDelivery(CompanyScopedMixin, Base):
+    __tablename__ = "notification_deliveries"
+
+    notification_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("ntf_notifications.id"), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="SENT")
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class DmsTemplate(CompanyScopedMixin, Base):
+    __tablename__ = "document_templates"
+
+    code: Mapped[str] = mapped_column(String(50), nullable=False)
+    name_en: Mapped[str] = mapped_column(String(140), nullable=False)
+    name_km: Mapped[str] = mapped_column(String(140), nullable=False, default="")
+    html_template: Mapped[str] = mapped_column(Text, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class RptDefinition(CompanyScopedMixin, Base):
+    __tablename__ = "report_definitions"
+
+    report_code: Mapped[str] = mapped_column(String(30), nullable=False)
+    category: Mapped[str] = mapped_column(String(50), nullable=False)
+    name_en: Mapped[str] = mapped_column(String(160), nullable=False)
+    name_km: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+
+
+class RptRun(CompanyScopedMixin, Base):
+    __tablename__ = "report_runs"
+
+    report_code: Mapped[str] = mapped_column(String(30), nullable=False)
+    output_format: Mapped[str] = mapped_column(String(10), nullable=False, default="JSON")
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

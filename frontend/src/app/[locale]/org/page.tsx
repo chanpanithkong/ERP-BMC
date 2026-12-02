@@ -1,8 +1,10 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, Unlock } from 'lucide-react';
+import { Building2, Lock, Unlock } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { ErpShell } from '@/components/ErpShell';
+import { Badge, Button, Card, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface CompanyRow {
@@ -25,6 +27,9 @@ interface PeriodRow {
 }
 
 export default function OrgPage() {
+  const t = useTranslations('pages.org');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
   const qc = useQueryClient();
   const { data: companies } = useQuery({ queryKey: ['org-companies'], queryFn: () => apiFetch<CompanyRow[]>('/org/companies') });
   const { data: periods } = useQuery({ queryKey: ['org-periods'], queryFn: () => apiFetch<PeriodRow[]>('/org/periods') });
@@ -42,57 +47,53 @@ export default function OrgPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold">Organization & Fiscal Periods (M03)</h1>
-          <p className="text-xs text-muted-foreground">Legal Entities, Cambodia GDT VAT TIN, Branches & Period Locks</p>
-        </div>
+        <PageHeader icon={Building2} title={t('title')} description={t('desc')} />
 
         <div className="grid gap-4 md:grid-cols-2">
           {companies?.map((c) => (
-            <div key={c.id} className="rounded-xl border border-border bg-card p-4">
+            <Card key={c.id} className="p-5">
               <div className="flex items-center justify-between">
-                <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{c.code}</span>
+                <Badge tone="primary">{c.code}</Badge>
                 <span className="text-xs text-muted-foreground">
-                  Base Currency: <strong>{c.base_currency}</strong> {c.base_currency_locked ? '(Locked)' : ''}
+                  {t('baseCcy')}: <strong className="text-foreground">{c.base_currency}</strong>{' '}
+                  {c.base_currency_locked ? `(${tCommon('locked')})` : ''}
                 </span>
               </div>
-              <h2 className="mt-2 text-base font-bold">{c.legal_name_en}</h2>
-              <p className="text-xs text-muted-foreground">{c.legal_name_km}</p>
-              <p className="mt-2 text-xs">GDT VAT TIN: {c.vat_tin || 'Not set'}</p>
-            </div>
+              <h2 className="mt-2.5 text-base font-semibold">
+                {locale === 'km' && c.legal_name_km ? c.legal_name_km : c.legal_name_en}
+              </h2>
+              <p className="text-xs text-muted-foreground">{locale === 'km' ? c.legal_name_en : c.legal_name_km}</p>
+              <p className="mt-2 text-xs">
+                {t('vatTin')}: <span className="font-mono">{c.vat_tin || '—'}</span>
+              </p>
+            </Card>
           ))}
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-4">
-          <h2 className="mb-3 text-sm font-bold">2026 Accounting Fiscal Periods (BR-020)</h2>
-          <div className="grid gap-2 sm:grid-cols-3 md:grid-cols-4">
+        <Card className="p-5">
+          <h2 className="mb-3 text-sm font-semibold">{t('periodsTitle')}</h2>
+          <div className="grid gap-2.5 sm:grid-cols-3 md:grid-cols-4">
             {periods?.map((p) => (
-              <div key={p.id} className="flex items-center justify-between rounded-lg border border-border p-3 text-xs">
+              <div key={p.id} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3 text-xs">
                 <div>
-                  <div className="font-bold">{p.period_code}</div>
-                  <div className="text-[10px] text-muted-foreground">{p.status}</div>
+                  <div className="font-mono font-semibold">{p.period_code}</div>
+                  <div className="mt-1">
+                    <StatusBadge status={p.status} />
+                  </div>
                 </div>
                 {p.status === 'OPEN' ? (
-                  <button
-                    onClick={() => closePeriod.mutate(p.id)}
-                    className="flex items-center gap-1 rounded bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-200"
-                  >
-                    <Lock className="h-3 w-3" /> Close
-                  </button>
+                  <Button size="sm" variant="outline" onClick={() => closePeriod.mutate(p.id)}>
+                    <Lock /> {tCommon('close')}
+                  </Button>
                 ) : p.status === 'SOFT_CLOSED' ? (
-                  <button
-                    onClick={() => reopenPeriod.mutate(p.id)}
-                    className="flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-200"
-                  >
-                    <Unlock className="h-3 w-3" /> Reopen
-                  </button>
-                ) : (
-                  <span className="text-[10px] text-red-600">LOCKED</span>
-                )}
+                  <Button size="sm" variant="success" onClick={() => reopenPeriod.mutate(p.id)}>
+                    <Unlock /> {tCommon('reopen')}
+                  </Button>
+                ) : null}
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       </div>
     </ErpShell>
   );

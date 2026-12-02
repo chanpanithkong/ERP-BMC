@@ -1,4 +1,10 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export function getApiBase(): string {
+  if (typeof window !== 'undefined') {
+    // Always use same-origin /api/v1: proxied by Nginx on :80/:443 or Next.js rewrites on :3000
+    return '/api/v1';
+  }
+  return process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
+}
 
 export interface AuthUserSession {
   id: string;
@@ -7,10 +13,13 @@ export interface AuthUserSession {
   full_name_en: string;
   full_name_km: string;
   company_id: string;
+  tenant_id?: string;
   assigned_branch_ids: string[];
   roles: string[];
   permissions: string[];
   confidential_scopes: string[];
+  mfa_enabled?: boolean;
+  mfa_enrollment_required?: boolean;
 }
 
 export function getStoredToken(): string | null {
@@ -59,24 +68,38 @@ export async function apiFetch<T = unknown>(
   if (activeCompany) headers.set('X-Company-ID', activeCompany);
   if (activeBranch) headers.set('X-Branch-ID', activeBranch);
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     ...options,
     headers,
     credentials: 'include',
   });
 
   if (!res.ok) {
-    let errBody: { message?: string; code?: string } = {};
+    let errBody: {
+      message?: string;
+      code?: string;
+      error?: { code?: string; message?: string; message_km?: string };
+    } = {};
     try {
       errBody = await res.json();
     } catch {
       errBody = { message: res.statusText };
     }
-    throw new Error(errBody.message || `API Error (${res.status})`);
+    const isKm = typeof window !== 'undefined' && window.location.pathname.startsWith('/km');
+    const msg =
+      (isKm && errBody.error?.message_km) ||
+      errBody.error?.message ||
+      errBody.message ||
+      `API Error (${res.status})`;
+    throw new Error(msg);
   }
   return res.json() as Promise<T>;
 }
 
 export function getExportUrl(reportId: string, fmt: 'pdf' | 'xlsx' | 'csv'): string {
-  return `${API_BASE}/reports/${reportId}/export?fmt=${fmt}`;
+  return `${getApiBase()}/reports/${reportId}/export?fmt=${fmt}`;
+}
+
+export function getTaxInvoicePdfUrl(invoiceId: string): string {
+  return `${getApiBase()}/documents/tax-invoice/${invoiceId}/pdf`;
 }

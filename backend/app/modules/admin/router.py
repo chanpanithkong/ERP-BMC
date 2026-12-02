@@ -6,8 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user
 from app.core.rbac import CurrentUserContext, enforce_permission
 from app.db.session import get_db
-from app.modules.admin.models import SysAuditLog, SysSequence, SysSetting
-from app.modules.admin.service import write_audit_log
+from app.modules.admin.models import (
+    SysAuditLog,
+    SysBackgroundJob,
+    SysBackupRun,
+    SysImportJob,
+    SysIntegrationEndpoint,
+    SysSequence,
+    SysSetting,
+)
+from app.modules.admin.service import verify_audit_chain, write_audit_log
 
 router = APIRouter(prefix="/admin", tags=["M24 System Administration & Feature Flags"])
 
@@ -79,23 +87,68 @@ async def list_audit_logs(ctx: CurrentUserContext = Depends(get_current_user), d
             "action": l.action,
             "ip_address": l.ip_address,
             "before_after": l.before_after,
+            "prev_hash": l.prev_hash,
+            "row_hash": l.row_hash,
             "created_at": l.created_at.isoformat(),
         }
         for l in res.scalars().all()
     ]
 
 
+@router.post("/audit-logs/verify")
+async def verify_audit_logs_chain(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS M02 / TS-010: Verify cryptographic SHA-256 hash chain on immutable audit logs."""
+    enforce_permission(ctx, "system.audit_logs")
+    return await verify_audit_chain(db, ctx.company_id)
+
+
+@router.get("/jobs")
+async def list_background_jobs(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "system.view")
+    res = await db.execute(select(SysBackgroundJob).where(SysBackgroundJob.company_id == ctx.company_id).order_by(SysBackgroundJob.created_at.desc()).limit(100))
+    return [{"id": str(j.id), "job_type": j.job_type, "status": j.status, "created_at": j.created_at.isoformat()} for j in res.scalars().all()]
+
+
+@router.get("/imports")
+async def list_import_jobs(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "system.view")
+    res = await db.execute(select(SysImportJob).where(SysImportJob.company_id == ctx.company_id).order_by(SysImportJob.created_at.desc()).limit(100))
+    return [{"id": str(j.id), "entity_type": j.entity_type, "file_name": j.file_name, "status": j.status, "total_rows": j.total_rows, "success_rows": j.success_rows, "error_rows": j.error_rows} for j in res.scalars().all()]
+
+
+@router.get("/backups")
+async def list_backups(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "system.view")
+    res = await db.execute(select(SysBackupRun).where(SysBackupRun.company_id == ctx.company_id).order_by(SysBackupRun.created_at.desc()).limit(50))
+    return [{"id": str(b.id), "storage_uri": b.storage_uri, "status": b.status, "size_bytes": b.size_bytes, "created_at": b.created_at.isoformat()} for b in res.scalars().all()]
+
+
+@router.get("/integrations")
+async def list_integrations(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "system.view")
+    res = await db.execute(select(SysIntegrationEndpoint).where(SysIntegrationEndpoint.company_id == ctx.company_id))
+    return [{"id": str(e.id), "name": e.name, "provider": e.provider, "endpoint_url": e.endpoint_url, "is_active": e.is_active} for e in res.scalars().all()]
+
+
 @router.post("/backups/trigger", status_code=202)
 async def trigger_backup(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "system.manage")
+    run = SysBackupRun(
+        company_id=ctx.company_id,
+        storage_uri=f"minio://sme-erp-docs/backups/{ctx.company_id}.dump",
+        status="QUEUED",
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(run)
     await write_audit_log(
         db,
         company_id=ctx.company_id,
         actor_id=ctx.user_id,
         entity_type="sys_backups",
-        entity_id=None,
+        entity_id=run.id,
         action="BACKUP_TRIGGERED",
-        before_after={"target": "minio://sme-erp-docs/backups"},
+        before_after={"target": run.storage_uri},
     )
     await db.commit()
-    return {"status": "QUEUED", "message": "Encrypted pg_dump backup job queued"}
+    return {"id": str(run.id), "status": "QUEUED", "message": "Encrypted pg_dump backup job queued"}

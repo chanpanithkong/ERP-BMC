@@ -55,3 +55,60 @@ class HrLeaveRequest(CompanyScopedMixin, Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(25), nullable=False, default="PENDING_APPROVAL")
     approved_by: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+
+
+class HrPosition(CompanyScopedMixin, Base):
+    __tablename__ = "positions"
+    __table_args__ = (UniqueConstraint("company_id", "code", name="uq_hr_position_code"),)
+
+    code: Mapped[str] = mapped_column(String(30), nullable=False)
+    title_en: Mapped[str] = mapped_column(String(140), nullable=False)
+    title_km: Mapped[str] = mapped_column(String(140), nullable=False, default="")
+    department_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("org_departments.id"), nullable=True)
+
+
+class HrEmployeeDependent(CompanyScopedMixin, Base):
+    __tablename__ = "employee_dependents"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("hr_employees.id"), nullable=False, index=True)
+    full_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    relationship: Mapped[str] = mapped_column(String(30), nullable=False, default="CHILD")  # SPOUSE, CHILD
+    is_tax_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class HrEmploymentContract(CompanyScopedMixin, Base):
+    __tablename__ = "employment_contracts"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("hr_employees.id"), nullable=False, index=True)
+    contract_type: Mapped[str] = mapped_column(String(30), nullable=False, default="UDC")  # FDC, UDC
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    base_salary_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
+
+
+class HrHoliday(CompanyScopedMixin, Base):
+    __tablename__ = "holidays"
+
+    holiday_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    name_en: Mapped[str] = mapped_column(String(160), nullable=False)
+    name_km: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+
+
+class HrLeaveBalance(CompanyScopedMixin, Base):
+    __tablename__ = "leave_balances"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("hr_employees.id"), nullable=False, index=True)
+    leave_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    leave_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    entitled_days: Mapped[Decimal] = mapped_column(Numeric(7, 4), nullable=False, default=Decimal("18.0000"))
+    used_days: Mapped[Decimal] = mapped_column(Numeric(7, 4), nullable=False, default=Decimal("0.0000"))
+
+
+class HrPerformanceReview(CompanyScopedMixin, Base):
+    __tablename__ = "performance_reviews"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("hr_employees.id"), nullable=False, index=True)
+    review_period: Mapped[str] = mapped_column(String(20), nullable=False)
+    rating: Mapped[Decimal] = mapped_column(Numeric(7, 4), nullable=False, default=Decimal("4.0000"))
+    comments: Mapped[str] = mapped_column(Text, nullable=False, default="")

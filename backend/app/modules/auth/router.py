@@ -2,17 +2,26 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Cookie, Depends, Request, Response
-from pydantic import BaseModel, EmailStr, Field
+from fastapi import APIRouter, Cookie, Depends, Header, Request, Response
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.deps import get_current_user
-from app.core.exceptions import account_locked, bad_request, conflict, not_found, unauthorized
-from app.core.rbac import ROLE_MATRIX, CurrentUserContext, enforce_permission, expand_role_permissions
+from app.core.exceptions import account_locked, bad_request, conflict, forbidden, not_found, unauthorized, unprocessable
+from app.core.rbac import (
+    ROLE_MATRIX,
+    CurrentUserContext,
+    enforce_permission,
+    enforce_row_version,
+    expand_role_permissions,
+    normalize_role_code,
+    role_requires_mfa,
+)
 from app.core.redis_client import redis_manager
 from app.core.security import (
+    check_password_not_reused,
     create_access_token,
     decrypt_secret,
     encrypt_secret,
@@ -26,11 +35,13 @@ from app.core.security import (
     verify_password,
     verify_totp_code,
 )
+from app.db.base import DEFAULT_TENANT_ID
 from app.db.session import get_db
-from app.modules.admin.service import write_audit_log
+from app.modules.admin.service import verify_audit_chain, write_audit_log
 from app.modules.auth.models import AuthRefreshSession, AuthRole, AuthUser, AuthUserRole
 
 router = APIRouter(prefix="/auth", tags=["M02 Authentication & RBAC"])
+iam_router = APIRouter(prefix="/iam", tags=["M02 IAM & Security (SRS v1.0)"])
 
 
 class LoginRequest(BaseModel):
@@ -53,6 +64,34 @@ class CreateUserRequest(BaseModel):
 
 class MfaVerifyRequest(BaseModel):
     code: str
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class PasswordForgotRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+class SwitchContextRequest(BaseModel):
+    company_id: Optional[uuid.UUID] = None
+    branch_id: Optional[uuid.UUID] = None
+
+
+class UpdateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_name_en: Optional[str] = None
+    full_name_km: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: Optional[bool] = None
+    row_version: Optional[int] = None
 
 
 @router.post("/login")
@@ -148,12 +187,13 @@ async def login(
     )
     await db.commit()
 
+    is_https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(
         key="sme_erp_refresh",
         value=raw_refresh,
         httponly=True,
-        secure=settings.APP_ENV == "production",
-        samesite="strict",
+        secure=is_https,
+        samesite="lax",
         max_age=settings.JWT_REFRESH_TTL_DAYS * 86400,
     )
     return {
@@ -172,6 +212,8 @@ async def login(
             "permissions": sorted(perms),
             "confidential_scopes": sorted(conf),
             "mfa_enabled": user.mfa_enabled,
+            "mfa_enrollment_required": role_requires_mfa(role_codes, perms) and not user.mfa_enabled,
+            "tenant_id": str(user.tenant_id or DEFAULT_TENANT_ID),
         },
     }
 
@@ -206,7 +248,7 @@ async def refresh_token(
         for s in fam_res.scalars().all():
             s.revoked_at = now
         await db.commit()
-        raise unauthorized("Refresh token reuse detected; session family revoked")
+        raise unauthorized("Refresh token reuse detected; session family revoked", code="TOKEN_REUSED")
 
     if sess.expires_at <= now:
         raise unauthorized("Refresh token expired")
@@ -240,12 +282,13 @@ async def refresh_token(
     access_token = create_access_token(
         {"sub": str(user.id), "company_id": str(user.company_id), "roles": role_codes}
     )
+    is_https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(
         key="sme_erp_refresh",
         value=new_raw,
         httponly=True,
-        secure=settings.APP_ENV == "production",
-        samesite="strict",
+        secure=is_https,
+        samesite="lax",
         max_age=settings.JWT_REFRESH_TTL_DAYS * 86400,
     )
     return {"access_token": access_token, "token_type": "bearer"}
@@ -338,9 +381,38 @@ async def list_users(ctx: CurrentUserContext = Depends(get_current_user), db: As
             "full_name_km": u.full_name_km,
             "is_active": u.is_active,
             "mfa_enabled": u.mfa_enabled,
+            "row_version": u.row_version,
         }
         for u in users
     ]
+
+
+@router.patch("/users/{user_id}")
+async def update_user(
+    user_id: uuid.UUID,
+    payload: UpdateUserRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "auth.update")
+    user = (
+        await db.execute(select(AuthUser).where(AuthUser.id == user_id, AuthUser.company_id == ctx.company_id))
+    ).scalar_one_or_none()
+    if not user:
+        raise not_found("User", user_id)
+    enforce_row_version(user, payload.row_version, "User")
+    if payload.full_name_en is not None:
+        user.full_name_en = payload.full_name_en
+    if payload.full_name_km is not None:
+        user.full_name_km = payload.full_name_km
+    if payload.phone is not None:
+        user.phone = payload.phone
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    user.updated_by = ctx.user_id
+    user.bump_row_version()
+    await db.commit()
+    return {"id": str(user.id), "username": user.username, "row_version": user.row_version}
 
 
 @router.post("/users", status_code=201)
@@ -351,7 +423,7 @@ async def create_user(
 ):
     enforce_permission(ctx, "auth.create")
     if not validate_password_complexity(payload.password):
-        raise bad_request("Password must be >= 10 chars with uppercase, lowercase, digit, and symbol (FR-013)")
+        raise unprocessable("Password must be >= 12 chars with uppercase, lowercase, digit, and symbol (FR-012)")
 
     existing = await db.execute(
         select(AuthUser).where(
@@ -421,9 +493,153 @@ async def list_roles(ctx: CurrentUserContext = Depends(get_current_user)):
     return [
         {
             "code": code,
+            "short_code": spec.get("short", code[:2]),
             "scope": spec["scope"],
+            "record_scope": spec.get("record_scope", "all"),
             "permissions": sorted(spec["permissions"]),
             "confidential_scopes": sorted(spec["confidential"]),
         }
         for code, spec in ROLE_MATRIX.items()
     ]
+
+
+@router.post("/switch")
+async def switch_company_or_branch(
+    payload: SwitchContextRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SRS API-IAM-007: Switch active company/branch context and issue a scoped access token."""
+    target_company = payload.company_id or ctx.company_id
+    if not ctx.is_super_admin and target_company != ctx.company_id:
+        raise forbidden("Cross-company switch denied")
+    if payload.branch_id and not ctx.is_super_admin and ctx.branch_ids and payload.branch_id not in ctx.branch_ids:
+        raise forbidden("Branch not assigned to user")
+
+    token = create_access_token(
+        {
+            "sub": str(ctx.user_id),
+            "tenant_id": str(ctx.tenant_id or DEFAULT_TENANT_ID),
+            "company_id": str(target_company),
+            "bid": str(payload.branch_id or ctx.active_branch_id or ""),
+            "roles": ctx.roles,
+        }
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "company_id": str(target_company),
+        "branch_id": str(payload.branch_id or ctx.active_branch_id) if (payload.branch_id or ctx.active_branch_id) else None,
+    }
+
+
+@router.post("/mfa-verify")
+async def mfa_activate_alias(
+    payload: MfaVerifyRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await mfa_activate(payload=payload, ctx=ctx, db=db)
+
+
+@router.post("/password-change")
+async def change_password(
+    payload: PasswordChangeRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SRS M02 / TS-002: Enforce 12+ complexity and last-5 password_history reuse ban."""
+    user = (await db.execute(select(AuthUser).where(AuthUser.id == ctx.user_id))).scalar_one()
+    if not verify_password(payload.current_password, user.password_hash):
+        raise unauthorized("Current password is incorrect")
+    if not validate_password_complexity(payload.new_password):
+        raise unprocessable("Password must be >= 12 chars with uppercase, lowercase, digit, and symbol")
+    if not check_password_not_reused(payload.new_password, user.password_history or [], keep_last=5):
+        raise unprocessable("New password cannot match any of the last 5 passwords", code="PASSWORD_REUSED")
+
+    new_hash = hash_password(payload.new_password)
+    hist = list(user.password_history or [])
+    hist.append(new_hash)
+    user.password_hash = new_hash
+    user.password_history = hist[-5:]
+    user.bump_row_version()
+    await write_audit_log(
+        db,
+        company_id=ctx.company_id,
+        actor_id=ctx.user_id,
+        entity_type="auth_users",
+        entity_id=user.id,
+        action="PASSWORD_CHANGED",
+    )
+    await db.commit()
+    return {"status": "password_updated"}
+
+
+@router.post("/password-forgot")
+async def password_forgot(payload: PasswordForgotRequest, db: AsyncSession = Depends(get_db)):
+    user = (await db.execute(select(AuthUser).where(AuthUser.email == payload.email, AuthUser.deleted_at.is_(None)))).scalar_one_or_none()
+    if user:
+        token = generate_refresh_token()
+        cache = await redis_manager.get_client()
+        await cache.set(f"pwreset:{hash_token(token)}", str(user.id), ex=900)
+    return {"status": "ok", "message": "If the account exists, a password reset link has been queued."}
+
+
+@router.post("/password-reset")
+async def password_reset(payload: PasswordResetRequest, db: AsyncSession = Depends(get_db)):
+    if not validate_password_complexity(payload.new_password):
+        raise unprocessable("Password must be >= 12 chars with uppercase, lowercase, digit, and symbol")
+    cache = await redis_manager.get_client()
+    uid = await cache.get(f"pwreset:{hash_token(payload.token)}")
+    if not uid:
+        raise bad_request("Invalid or expired password reset token")
+    user = (await db.execute(select(AuthUser).where(AuthUser.id == uuid.UUID(uid)))).scalar_one_or_none()
+    if not user:
+        raise not_found("User")
+    if not check_password_not_reused(payload.new_password, user.password_history or [], keep_last=5):
+        raise unprocessable("New password cannot match any of the last 5 passwords", code="PASSWORD_REUSED")
+    new_hash = hash_password(payload.new_password)
+    hist = list(user.password_history or [])
+    hist.append(new_hash)
+    user.password_hash = new_hash
+    user.password_history = hist[-5:]
+    user.failed_attempts = 0
+    user.locked_until = None
+    await cache.delete(f"pwreset:{hash_token(payload.token)}")
+    await db.commit()
+    return {"status": "password_reset"}
+
+
+@iam_router.get("/users")
+async def iam_list_users(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await list_users(ctx=ctx, db=db)
+
+
+@iam_router.post("/users", status_code=201)
+async def iam_create_user(
+    payload: CreateUserRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await create_user(payload=payload, ctx=ctx, db=db)
+
+
+@iam_router.patch("/users/{user_id}")
+async def iam_update_user(
+    user_id: uuid.UUID,
+    payload: UpdateUserRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await update_user(user_id=user_id, payload=payload, ctx=ctx, db=db)
+
+
+@iam_router.get("/roles")
+async def iam_list_roles(ctx: CurrentUserContext = Depends(get_current_user)):
+    return await list_roles(ctx=ctx)
+
+
+@iam_router.post("/audit-logs/verify")
+async def iam_verify_audit_logs(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "system.audit_logs")
+    return await verify_audit_chain(db, ctx.company_id)

@@ -148,3 +148,28 @@ class SalesInvoiceLine(CompanyScopedMixin, Base):
     line_total_txn: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
 
     invoice: Mapped["SalesInvoice"] = relationship("SalesInvoice", back_populates="lines")
+
+
+class SalesReturn(CompanyScopedMixin, Base):
+    __tablename__ = "sales_returns"
+    __table_args__ = (UniqueConstraint("company_id", "doc_no", name="uq_sales_ret_doc_no"),)
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    invoice_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("sales_invoices.id"), nullable=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("crm_customers.id"), nullable=False, index=True)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("wms_warehouses.id"), nullable=False)
+    return_date: Mapped[date] = mapped_column(Date, nullable=False)
+    reason: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    total_refund_txn: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    status: Mapped[str] = mapped_column(String(25), nullable=False, default="DRAFT")
+    journal_entry_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+
+
+class SalesReturnLine(CompanyScopedMixin, Base):
+    __tablename__ = "sales_return_lines"
+
+    sales_return_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("sales_returns.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    qty_returned: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_price_txn: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    line_total_txn: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

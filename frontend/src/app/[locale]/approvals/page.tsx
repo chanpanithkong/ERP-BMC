@@ -1,9 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, X } from 'lucide-react';
+import { Check, CheckSquare, Inbox, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
+import { Alert, Badge, Button, Card, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface PendingApproval {
@@ -17,6 +19,8 @@ interface PendingApproval {
 }
 
 export default function ApprovalsPage() {
+  const t = useTranslations('pages.approvals');
+  const tCommon = useTranslations('common');
   const qc = useQueryClient();
   const [err, setErr] = useState('');
   const { data: pending } = useQuery({
@@ -40,44 +44,40 @@ export default function ApprovalsPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold">Approval Workflows & Segregation of Duties (M21)</h1>
-          <p className="text-xs text-muted-foreground">BR-026 Strictly Enforced: Creator cannot self-approve any document</p>
-        </div>
+        <PageHeader icon={CheckSquare} title={t('title')} description={t('desc')} />
 
-        {err && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+        {err && <Alert tone="danger">{err}</Alert>}
 
         <div className="space-y-3">
           {!pending || pending.length === 0 ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center text-xs text-muted-foreground">
-              No pending approvals in queue.
-            </div>
+            <Card className="grid place-items-center gap-2 py-14 text-center">
+              <span className="grid size-11 place-items-center rounded-full bg-muted text-muted-foreground">
+                <Inbox className="size-5" />
+              </span>
+              <p className="font-medium">{t('emptyTitle')}</p>
+              <p className="text-xs text-muted-foreground">{t('emptyDesc')}</p>
+            </Card>
           ) : (
             pending.map((item) => (
-              <div key={item.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 text-xs">
+              <Card key={item.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
                 <div>
-                  <div className="font-bold">
-                    {item.document_type} — {item.document_no}
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-semibold">{item.document_no}</span>
+                    <Badge tone="warning">{item.document_type}</Badge>
                   </div>
-                  <div className="text-muted-foreground">
-                    Amount: ${Number(item.amount_base).toFixed(2)} • Required Role: {item.required_role_code}
+                  <div className="mt-1 text-xs text-muted-foreground tabular">
+                    {tCommon('amount')}: ${Number(item.amount_base).toFixed(2)} · {t('requiredRole')}: {item.required_role_code}
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button
-                    onClick={() => decide.mutate({ id: item.id, decision: 'APPROVE' })}
-                    className="flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 font-semibold text-white"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Approve
-                  </button>
-                  <button
-                    onClick={() => decide.mutate({ id: item.id, decision: 'REJECT' })}
-                    className="flex items-center gap-1 rounded bg-red-600 px-3 py-1.5 font-semibold text-white"
-                  >
-                    <X className="h-3.5 w-3.5" /> Reject
-                  </button>
+                  <Button size="sm" variant="success" onClick={() => decide.mutate({ id: item.id, decision: 'APPROVE' })}>
+                    <Check /> {tCommon('approve')}
+                  </Button>
+                  <Button size="sm" variant="destructive" onClick={() => decide.mutate({ id: item.id, decision: 'REJECT' })}>
+                    <X /> {tCommon('reject')}
+                  </Button>
                 </div>
-              </div>
+              </Card>
             ))
           )}
         </div>

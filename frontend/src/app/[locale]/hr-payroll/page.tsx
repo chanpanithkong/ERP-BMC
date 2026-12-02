@@ -2,9 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
+import { Wallet } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
+import { Alert, Button, Input, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface EmployeeRow {
@@ -31,17 +34,9 @@ interface PayRunRow {
   status: string;
 }
 
-const empCols: ColumnDef<EmployeeRow>[] = [
-  { accessorKey: 'emp_code', header: 'Emp Code' },
-  { accessorKey: 'full_name_en', header: 'Name (EN)' },
-  { accessorKey: 'full_name_km', header: 'Name (KM)' },
-  { accessorKey: 'position_title', header: 'Position' },
-  { accessorKey: 'nssf_no', header: 'NSSF No' },
-  { accessorKey: 'tax_dependents', header: 'Dependents' },
-  { accessorKey: 'base_salary', header: 'Base Salary ($)' },
-];
-
 export default function HrPayrollPage() {
+  const t = useTranslations('pages.hrPayroll');
+  const tCommon = useTranslations('common');
   const qc = useQueryClient();
   const [fxRate, setFxRate] = useState('4050.00000000');
   const [err, setErr] = useState('');
@@ -71,25 +66,32 @@ export default function HrPayrollPage() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  const empCols: ColumnDef<EmployeeRow>[] = [
+    { accessorKey: 'emp_code', header: t('empCode'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.emp_code}</span> },
+    { accessorKey: 'full_name_en', header: t('nameEn') },
+    { accessorKey: 'full_name_km', header: t('nameKm') },
+    { accessorKey: 'position_title', header: t('position') },
+    { accessorKey: 'nssf_no', header: t('nssfNo') },
+    { accessorKey: 'tax_dependents', header: t('dependents') },
+    { accessorKey: 'base_salary', header: t('baseSalary'), cell: ({ row }) => <span className="tabular">{row.original.base_salary}</span> },
+  ];
+
   const runCols: ColumnDef<PayRunRow>[] = [
-    { accessorKey: 'run_code', header: 'Run Code' },
-    { accessorKey: 'total_gross_base', header: 'Gross ($)' },
-    { accessorKey: 'total_nssf_ee_base', header: 'NSSF EE ($)' },
-    { accessorKey: 'total_nssf_er_base', header: 'NSSF ER ($)' },
-    { accessorKey: 'total_tos_base', header: 'ToS Tax ($)' },
-    { accessorKey: 'total_net_base', header: 'Net Pay ($)' },
-    { accessorKey: 'status', header: 'Status' },
+    { accessorKey: 'run_code', header: t('runCode'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.run_code}</span> },
+    { accessorKey: 'total_gross_base', header: t('gross'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_gross_base).toFixed(2)}</span> },
+    { accessorKey: 'total_nssf_ee_base', header: t('nssfEe'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_nssf_ee_base).toFixed(2)}</span> },
+    { accessorKey: 'total_nssf_er_base', header: t('nssfEr'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_nssf_er_base).toFixed(2)}</span> },
+    { accessorKey: 'total_tos_base', header: t('tosTax'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_tos_base).toFixed(2)}</span> },
+    { accessorKey: 'total_net_base', header: t('netPay'), cell: ({ row }) => <span className="tabular font-semibold">${Number(row.original.total_net_base).toFixed(2)}</span> },
+    { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'act',
-      header: 'SoD Action',
+      header: t('sodAction'),
       cell: ({ row }) =>
         row.original.status === 'PENDING_APPROVAL' ? (
-          <button
-            onClick={() => approveRun.mutate(row.original.id)}
-            className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white"
-          >
-            Approve & Post GL
-          </button>
+          <Button size="sm" variant="success" onClick={() => approveRun.mutate(row.original.id)}>
+            {t('approvePost')}
+          </Button>
         ) : null,
     },
   ];
@@ -97,38 +99,27 @@ export default function HrPayrollPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold">HR & Cambodia Payroll (M17–M18)</h1>
-            <p className="text-xs text-muted-foreground">
-              Effective-Dated NSSF (KHR 600k–1.5M, Prakas 234/26) & Progressive Tax on Salary (ToS)
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              value={fxRate}
-              onChange={(e) => setFxRate(e.target.value)}
-              className="w-32 rounded border border-border bg-card px-2 py-1.5 text-xs"
-              aria-label="Payroll FX Rate"
-            />
-            <button
-              onClick={() => computeRun.mutate()}
-              className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            >
-              Compute Dec 2026 Payroll
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          icon={Wallet}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex items-center gap-2">
+              <Input value={fxRate} onChange={(e) => setFxRate(e.target.value)} className="w-36 font-mono text-xs" />
+              <Button onClick={() => computeRun.mutate()}>{t('computeBtn')}</Button>
+            </div>
+          }
+        />
 
-        {err && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+        {err && <Alert tone="danger">{err}</Alert>}
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Payroll Runs</h2>
+          <h2 className="text-sm font-semibold">{t('runsTitle')}</h2>
           <DataTable columns={runCols} data={runs || []} />
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Employee Directory</h2>
+          <h2 className="text-sm font-semibold">{t('empTitle')}</h2>
           <DataTable columns={empCols} data={employees || []} />
         </div>
       </div>

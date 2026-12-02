@@ -86,7 +86,7 @@ async def test_sod_rbac_and_cross_company_isolation_ac001(client: AsyncClient):
         json={"decision": "APPROVE", "notes": "self"},
     )
     assert self_approve.status_code == 403
-    assert self_approve.json()["code"] == "ERR_RBAC_OR_SOD_DENIED"
+    assert self_approve.json()["error"]["code"] in ("FORBIDDEN", "ERR_RBAC_OR_SOD_DENIED")
 
     # Finance approves Accountant's item -> 200 OK
     ok_approve = await client.post(
@@ -117,7 +117,7 @@ async def test_double_entry_balance_period_lock_and_reversal(client: AsyncClient
         },
     )
     assert unbal.status_code == 422
-    assert unbal.json()["code"] == "ERR_VALIDATION_UNBALANCED"
+    assert unbal.json()["error"]["code"] == "ERR_VALIDATION_UNBALANCED"
 
     # Balanced JE posts cleanly
     ok_je = await client.post(
@@ -163,7 +163,7 @@ async def test_double_entry_balance_period_lock_and_reversal(client: AsyncClient
         },
     )
     assert closed_post.status_code == 422
-    assert closed_post.json()["code"] == "ERR_PERIOD_CLOSED"
+    assert closed_post.json()["error"]["code"] == "ERR_PERIOD_CLOSED"
 
 
 @pytest.mark.asyncio

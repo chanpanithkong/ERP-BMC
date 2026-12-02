@@ -2,9 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
+import { ShoppingBag } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
+import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface PoRow {
@@ -26,6 +29,9 @@ interface BillRow {
 }
 
 export default function PurchasingPage() {
+  const t = useTranslations('pages.purchasing');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
   const qc = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -36,9 +42,9 @@ export default function PurchasingPage() {
 
   const { data: pos } = useQuery({ queryKey: ['pur-orders'], queryFn: () => apiFetch<PoRow[]>('/purchasing/orders') });
   const { data: bills } = useQuery({ queryKey: ['pur-bills'], queryFn: () => apiFetch<BillRow[]>('/purchasing/bills') });
-  const { data: suppliers } = useQuery({ queryKey: ['pur-suppliers'], queryFn: () => apiFetch<Array<{ id: string; name_en: string }>>('/purchasing/suppliers') });
-  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string }>>('/wms/warehouses') });
-  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string }> }>('/mdm/products?limit=50') });
+  const { data: suppliers } = useQuery({ queryKey: ['pur-suppliers'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/purchasing/suppliers') });
+  const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
+  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
 
   const createPo = useMutation({
     mutationFn: () =>
@@ -50,14 +56,7 @@ export default function PurchasingPage() {
           order_date: new Date().toISOString().slice(0, 10),
           currency: 'USD',
           fx_rate_to_base: '1.00000000',
-          lines: [
-            {
-              product_id: productId || products?.items[0]?.id,
-              qty,
-              unit_cost_txn: unitCost,
-              tax_rate_pct: '10.000',
-            },
-          ],
+          lines: [{ product_id: productId || products?.items[0]?.id, qty, unit_cost_txn: unitCost, tax_rate_pct: '10.000' }],
         }),
       }),
     onSuccess: () => {
@@ -77,79 +76,79 @@ export default function PurchasingPage() {
   });
 
   const poColumns: ColumnDef<PoRow>[] = [
-    { accessorKey: 'doc_no', header: 'PO No' },
-    { accessorKey: 'order_date', header: 'Date' },
-    { accessorKey: 'currency', header: 'CCY' },
-    { accessorKey: 'total_txn', header: 'Total' },
-    { accessorKey: 'status', header: 'Status' },
+    { accessorKey: 'doc_no', header: t('poNo'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.doc_no}</span> },
+    { accessorKey: 'order_date', header: tCommon('date') },
+    { accessorKey: 'currency', header: tCommon('currency') },
+    { accessorKey: 'total_txn', header: tCommon('total'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_txn).toFixed(2)}</span> },
+    { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'actions',
-      header: 'Actions',
+      header: tCommon('actions'),
       cell: ({ row }) =>
         row.original.status === 'PENDING_APPROVAL' ? (
-          <button
-            onClick={() => approvePo.mutate(row.original.id)}
-            className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white"
-          >
-            Approve (SoD)
-          </button>
+          <Button size="sm" variant="success" onClick={() => approvePo.mutate(row.original.id)}>
+            {t('approveSod')}
+          </Button>
         ) : null,
     },
   ];
 
   const billColumns: ColumnDef<BillRow>[] = [
-    { accessorKey: 'doc_no', header: 'Bill No' },
-    { accessorKey: 'bill_date', header: 'Date' },
-    { accessorKey: 'total_amount_txn', header: 'Total' },
-    { accessorKey: 'match_status', header: '3-Way Match' },
-    { accessorKey: 'status', header: 'Status' },
+    { accessorKey: 'doc_no', header: t('billNo'), cell: ({ row }) => <span className="font-mono font-semibold">{row.original.doc_no}</span> },
+    { accessorKey: 'bill_date', header: tCommon('date') },
+    { accessorKey: 'total_amount_txn', header: tCommon('total'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_amount_txn).toFixed(2)}</span> },
+    { accessorKey: 'match_status', header: t('threeWayMatch'), cell: ({ row }) => <StatusBadge status={row.original.match_status} /> },
+    { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ];
 
   return (
     <ErpShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold">Purchasing & 3-Way Match (M07)</h1>
-          <p className="text-xs text-muted-foreground">Purchase Orders, SoD Approval, GRN Intake & 3-Way Match Tolerance Control</p>
-        </div>
+        <PageHeader icon={ShoppingBag} title={t('title')} description={t('desc')} />
 
-        {err && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+        {err && <Alert tone="danger">{err}</Alert>}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            createPo.mutate();
-          }}
-          className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-6"
-        >
-          <select value={supplierId || suppliers?.[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {suppliers?.map((s) => (
-              <option key={s.id} value={s.id}>{s.name_en}</option>
-            ))}
-          </select>
-          <select value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {warehouses?.map((w) => (
-              <option key={w.id} value={w.id}>{w.name_en}</option>
-            ))}
-          </select>
-          <select value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)} className="rounded border border-border bg-background px-2 py-1.5 text-xs">
-            {products?.items.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name_en}</option>
-            ))}
-          </select>
-          <input value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="Unit Cost" className="rounded border border-border bg-background px-2 py-1.5 text-xs" />
-          <button type="submit" className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            + Create PO
-          </button>
-        </form>
+        <Card className="p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createPo.mutate();
+            }}
+            className="grid gap-3 sm:grid-cols-6"
+          >
+            <NativeSelect value={supplierId || suppliers?.[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)}>
+              {suppliers?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {locale === 'km' && s.name_km ? s.name_km : s.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+              {warehouses?.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+              {products?.items.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                </option>
+              ))}
+            </NativeSelect>
+            <Input value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} />
+            <Input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} />
+            <Button type="submit">{t('createPo')}</Button>
+          </form>
+        </Card>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Purchase Orders</h2>
+          <h2 className="text-sm font-semibold">{t('poTitle')}</h2>
           <DataTable columns={poColumns} data={pos || []} />
         </div>
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Supplier Bills (3-Way Match)</h2>
+          <h2 className="text-sm font-semibold">{t('billsTitle')}</h2>
           <DataTable columns={billColumns} data={bills || []} />
         </div>
       </div>

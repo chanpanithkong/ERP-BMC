@@ -1,9 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { QrCode, RefreshCw, ShoppingCart, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { QrCode, RefreshCw, ShoppingCart, Store, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
+import { Alert, Badge, Button, Card, Input, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 import {
   clearSyncedPosOrders,
@@ -27,6 +29,9 @@ interface CartLine {
 }
 
 export default function PosTerminalPage() {
+  const t = useTranslations('pages.pos');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
   const [shiftId, setShiftId] = useState<string>('');
   const [terminalId, setTerminalId] = useState<string>('');
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -74,7 +79,7 @@ export default function PosTerminalPage() {
       body: JSON.stringify({ terminal_id: terminalId, opening_float_usd: '100.0000', opening_float_khr: '200000.00' }),
     });
     setShiftId(res.id);
-    setStatusMsg(`Shift ${res.shift_no} opened.`);
+    setStatusMsg(`${res.shift_no} ($100.00 + 200,000 ៛)`);
   };
 
   const addProductToCart = (prod: ProductItem) => {
@@ -96,7 +101,7 @@ export default function PosTerminalPage() {
       addProductToCart(match);
       setBarcodeInput('');
     } else {
-      setStatusMsg(`Barcode/SKU not found: ${barcodeInput}`);
+      setStatusMsg(`SKU/Barcode not found: ${barcodeInput}`);
     }
   };
 
@@ -107,14 +112,14 @@ export default function PosTerminalPage() {
 
   const checkout = async () => {
     if (!shiftId || cart.length === 0) {
-      setStatusMsg('Open a POS shift and add items to cart first.');
+      setStatusMsg(t('openShift'));
       return;
     }
     const order: OfflinePosOrder = {
       client_uuid: crypto.randomUUID(),
       shift_id: shiftId,
       fx_rate_usd_khr: String(fxRate),
-      paid_usd: paidUsd || String(totalUsd.toFixed(4)),
+      paid_usd: paidUsd && Number(paidUsd) > 0 ? paidUsd : String(totalUsd.toFixed(4)),
       paid_khr: paidKhr || '0',
       paid_khqr_usd: paidKhqr || '0',
       lines: cart.map((c) => ({
@@ -134,13 +139,13 @@ export default function PosTerminalPage() {
         body: JSON.stringify({ orders: [order] }),
       });
       setCart([]);
-      setStatusMsg(`Receipt ${res.synced[0].doc_no} posted! Change: $${res.synced[0].change_usd}`);
+      setStatusMsg(`${res.synced[0].doc_no} ($${res.synced[0].change_usd})`);
     } catch {
       await enqueueOfflinePosOrder(order);
       const q = await listQueuedPosOrders();
       setOfflineQueue(q);
       setCart([]);
-      setStatusMsg(`Offline: Order queued in IndexedDB (${q.length} pending sync).`);
+      setStatusMsg(`IndexedDB (${q.length})`);
     }
   };
 
@@ -152,99 +157,89 @@ export default function PosTerminalPage() {
     });
     await clearSyncedPosOrders(res.synced.map((s) => s.client_uuid));
     setOfflineQueue(await listQueuedPosOrders());
-    setStatusMsg(`Synced ${res.synced.length} offline POS orders idempotently!`);
+    setStatusMsg(`Synced ${res.synced.length}`);
   };
 
   return (
     <ErpShell>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold">POS Checkout Terminal (USD / KHR / KHQR)</h1>
-            <p className="text-xs text-muted-foreground">80mm ESC/POS Receipt • IndexedDB 72h Offline Resilience</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
-                isOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-              }`}
-            >
-              {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-              {isOnline ? 'Online' : 'Offline Mode'}
-            </span>
-            {offlineQueue.length > 0 && (
-              <button
-                onClick={syncOfflineQueue}
-                className="flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Sync {offlineQueue.length} Queued
-              </button>
-            )}
-            {!shiftId && (
-              <button onClick={openShift} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-                Open Shift ($100 Float)
-              </button>
-            )}
-          </div>
-        </div>
+        <PageHeader
+          icon={Store}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={isOnline ? 'success' : 'warning'} className="h-8 px-3 text-xs">
+                {isOnline ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
+                {isOnline ? t('online') : t('offline')}
+              </Badge>
+              {offlineQueue.length > 0 && (
+                <Button variant="outline" size="sm" onClick={syncOfflineQueue}>
+                  <RefreshCw /> {t('syncQueued')} ({offlineQueue.length})
+                </Button>
+              )}
+              {!shiftId && <Button onClick={openShift}>{t('openShift')}</Button>}
+            </div>
+          }
+        />
 
-        {statusMsg && <div className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900">{statusMsg}</div>}
+        {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
 
         <div className="grid gap-6 lg:grid-cols-3">
-          {/* Product Catalog + Barcode */}
           <div className="space-y-4 lg:col-span-2">
             <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
-              <input
+              <Input
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="Scan Barcode (e.g., 884710000001) or enter SKU..."
-                className="flex-1 rounded-md border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
+                placeholder={t('scanPlaceholder')}
+                className="h-10"
               />
-              <button type="submit" className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">
-                Add
-              </button>
+              <Button type="submit" className="h-10 px-6">
+                {tCommon('add')}
+              </Button>
             </form>
 
             <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
               {productsData?.items.map((p) => (
-                <button
+                <Card
                   key={p.id}
                   onClick={() => addProductToCart(p)}
-                  className="rounded-lg border border-border bg-card p-3 text-left transition hover:border-primary"
+                  className="cursor-pointer p-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-md"
                 >
                   <div className="text-[11px] font-mono text-muted-foreground">{p.sku}</div>
-                  <div className="mt-1 text-sm font-semibold">{p.name_en}</div>
-                  <div className="text-xs text-muted-foreground">{p.name_km}</div>
-                  <div className="mt-2 text-sm font-bold text-primary">${Number(p.sales_price).toFixed(2)}</div>
-                </button>
+                  <div className="mt-1 text-sm font-semibold">{locale === 'km' && p.name_km ? p.name_km : p.name_en}</div>
+                  <div className="text-xs text-muted-foreground">{locale === 'km' ? p.name_en : p.name_km}</div>
+                  <div className="mt-2.5 text-base font-bold text-primary tabular">${Number(p.sales_price).toFixed(2)}</div>
+                </Card>
               ))}
             </div>
           </div>
 
-          {/* Cart & Split Settlement */}
-          <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4">
+          <Card className="flex flex-col justify-between p-5">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold">
-                <ShoppingCart className="h-4 w-4 text-primary" /> Active Cart
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <ShoppingCart className="size-4 text-primary" /> {t('activeCart')}
               </h2>
               <div className="mt-3 space-y-2">
                 {cart.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-muted-foreground">Cart is empty</p>
+                  <p className="py-10 text-center text-xs text-muted-foreground">{t('emptyCart')}</p>
                 ) : (
                   cart.map((c) => (
-                    <div key={c.product.id} className="flex items-center justify-between border-b border-border pb-2 text-xs">
+                    <div key={c.product.id} className="flex items-center justify-between border-b pb-2 text-xs">
                       <div>
-                        <div className="font-semibold">{c.product.name_en}</div>
-                        <div className="text-muted-foreground">
+                        <div className="font-semibold">
+                          {locale === 'km' && c.product.name_km ? c.product.name_km : c.product.name_en}
+                        </div>
+                        <div className="text-muted-foreground tabular">
                           {c.qty} × ${Number(c.product.sales_price).toFixed(2)}
                         </div>
                       </div>
                       <button
+                        type="button"
                         onClick={() => setCart((prev) => prev.filter((x) => x.product.id !== c.product.id))}
-                        className="text-red-500 hover:text-red-700"
+                        className="cursor-pointer text-danger hover:opacity-80"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="size-4" />
                       </button>
                     </div>
                   ))
@@ -252,56 +247,55 @@ export default function PosTerminalPage() {
               </div>
             </div>
 
-            <div className="mt-4 space-y-3 border-t border-border pt-4 text-xs">
+            <div className="mt-4 space-y-3 border-t pt-4 text-xs">
               <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span>${subtotalUsd.toFixed(2)}</span>
+                <span className="text-muted-foreground">{t('subtotal')}</span>
+                <span className="tabular">${subtotalUsd.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span>VAT (10%)</span>
-                <span>${taxUsd.toFixed(2)}</span>
+                <span className="text-muted-foreground">{t('vat')}</span>
+                <span className="tabular">${taxUsd.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between text-base font-bold">
-                <span>Total</span>
-                <span>
+              <div className="flex justify-between text-base font-semibold">
+                <span>{tCommon('total')}</span>
+                <span className="tabular text-primary">
                   ${totalUsd.toFixed(2)} ({totalKhr.toLocaleString()} ៛)
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-2">
                 <div>
-                  <label className="text-[10px] text-muted-foreground">Cash USD</label>
-                  <input value={paidUsd} onChange={(e) => setPaidUsd(e.target.value)} className="w-full rounded border border-border bg-background px-2 py-1" />
+                  <label className="text-[10px] text-muted-foreground">{t('cashUsd')}</label>
+                  <Input value={paidUsd} onChange={(e) => setPaidUsd(e.target.value)} className="h-8 text-xs tabular" />
                 </div>
                 <div>
-                  <label className="text-[10px] text-muted-foreground">Cash KHR</label>
-                  <input value={paidKhr} onChange={(e) => setPaidKhr(e.target.value)} className="w-full rounded border border-border bg-background px-2 py-1" />
+                  <label className="text-[10px] text-muted-foreground">{t('cashKhr')}</label>
+                  <Input value={paidKhr} onChange={(e) => setPaidKhr(e.target.value)} className="h-8 text-xs tabular" />
                 </div>
                 <div>
-                  <label className="text-[10px] text-muted-foreground">KHQR USD</label>
-                  <input value={paidKhqr} onChange={(e) => setPaidKhqr(e.target.value)} className="w-full rounded border border-border bg-background px-2 py-1" />
+                  <label className="text-[10px] text-muted-foreground">{t('khqrUsd')}</label>
+                  <Input value={paidKhqr} onChange={(e) => setPaidKhqr(e.target.value)} className="h-8 text-xs tabular" />
                 </div>
               </div>
 
-              <button
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
                 onClick={() => {
                   setPaidUsd('0');
                   setPaidKhr('0');
                   setPaidKhqr(totalUsd.toFixed(2));
                 }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-sky-500 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-50"
               >
-                <QrCode className="h-3.5 w-3.5" /> Pay Full via KHQR / Bakong
-              </button>
+                <QrCode /> {t('payKhqr')}
+              </Button>
 
-              <button
-                onClick={checkout}
-                className="w-full rounded-md bg-primary py-2.5 text-sm font-bold text-primary-foreground hover:opacity-90"
-              >
-                Complete Sale & Print 80mm
-              </button>
+              <Button type="button" onClick={checkout} className="h-10 w-full">
+                {t('completeSale')}
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       </div>
     </ErpShell>

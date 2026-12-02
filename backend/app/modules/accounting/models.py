@@ -159,3 +159,66 @@ class AccBankStatementLine(CompanyScopedMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     matched_je_line_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
     is_matched: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class AccFxRevaluationRun(CompanyScopedMixin, Base):
+    __tablename__ = "fx_revaluation_runs"
+
+    reval_date: Mapped[date] = mapped_column(Date, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    closing_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    gain_loss_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    journal_entry_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="POSTED")
+
+
+class AccPeriodCloseRun(CompanyScopedMixin, Base):
+    __tablename__ = "period_close_runs"
+
+    period_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("acc_fiscal_periods.id"), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(20), nullable=False, default="CLOSE")  # SOFT_CLOSE, CLOSE, REOPEN
+    closing_je_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class AccTaxLedgerEntry(CompanyScopedMixin, Base):
+    __tablename__ = "tax_ledger_entries"
+
+    tax_type: Mapped[str] = mapped_column(String(30), nullable=False)  # VAT_OUTPUT, VAT_INPUT, WHT, TOS
+    source_doc_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_doc_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    posting_date: Mapped[date] = mapped_column(Date, nullable=False)
+    taxable_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    tax_amount_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+
+class ArCustomerRefund(CompanyScopedMixin, Base):
+    __tablename__ = "customer_refunds"
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    customer_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    bank_account_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("acc_bank_accounts.id"), nullable=False)
+    refund_date: Mapped[date] = mapped_column(Date, nullable=False)
+    amount_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="POSTED")
+
+
+class ArCollectionActivity(CompanyScopedMixin, Base):
+    __tablename__ = "collection_activities"
+
+    customer_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    invoice_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    activity_date: Mapped[date] = mapped_column(Date, nullable=False)
+    channel: Mapped[str] = mapped_column(String(30), nullable=False, default="CALL")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class CashClosing(CompanyScopedMixin, Base):
+    __tablename__ = "cash_closings"
+
+    bank_account_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("acc_bank_accounts.id"), nullable=False)
+    closing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    expected_balance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    counted_balance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    variance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="CLOSED")

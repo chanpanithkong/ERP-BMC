@@ -4,8 +4,22 @@ from typing import Optional
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import AuditTimestampMixin, Base, CompanyScopedMixin, UUIDPrimaryKeyMixin
+from app.db.base import AuditTimestampMixin, Base, CompanyScopedMixin, DEFAULT_TENANT_ID, UUIDPrimaryKeyMixin
 from app.db.types import GUID, JSONType
+
+
+class OrgTenant(UUIDPrimaryKeyMixin, AuditTimestampMixin, Base):
+    """SRS DD-01 / M24: Global tenant registry for row-level multi-tenancy."""
+
+    __tablename__ = "tenants"
+    __table_args__ = (UniqueConstraint("code", name="uq_tenant_code"),)
+
+    code: Mapped[str] = mapped_column(String(30), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    plan_code: Mapped[str] = mapped_column(String(40), nullable=False, default="ENTERPRISE")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
+    max_companies: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    max_users: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
 
 
 class OrgCompany(UUIDPrimaryKeyMixin, AuditTimestampMixin, Base):

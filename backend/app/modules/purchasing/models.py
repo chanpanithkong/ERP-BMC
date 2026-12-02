@@ -149,3 +149,84 @@ class PurBillLine(CompanyScopedMixin, Base):
     line_total_txn: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
 
     bill: Mapped["PurSupplierBill"] = relationship("PurSupplierBill", back_populates="lines")
+
+
+class PurRfq(CompanyScopedMixin, Base):
+    __tablename__ = "rfqs"
+    __table_args__ = (UniqueConstraint("company_id", "doc_no", name="uq_pur_rfq_doc_no"),)
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    requisition_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("pur_requisitions.id"), nullable=True)
+    issue_date: Mapped[date] = mapped_column(Date, nullable=False)
+    closing_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(25), nullable=False, default="DRAFT")
+
+
+class PurRfqLine(CompanyScopedMixin, Base):
+    __tablename__ = "rfq_lines"
+
+    rfq_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("rfqs.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    qty_requested: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+
+class PurRfqResponse(CompanyScopedMixin, Base):
+    __tablename__ = "rfq_responses"
+
+    rfq_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("rfqs.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pur_suppliers.id"), nullable=False)
+    quoted_total_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
+    is_selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class PurReturn(CompanyScopedMixin, Base):
+    __tablename__ = "purchase_returns"
+    __table_args__ = (UniqueConstraint("company_id", "doc_no", name="uq_pur_ret_doc_no"),)
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pur_suppliers.id"), nullable=False)
+    grn_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), ForeignKey("pur_goods_receipts.id"), nullable=True)
+    return_date: Mapped[date] = mapped_column(Date, nullable=False)
+    total_amount_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    status: Mapped[str] = mapped_column(String(25), nullable=False, default="DRAFT")
+
+
+class PurReturnLine(CompanyScopedMixin, Base):
+    __tablename__ = "purchase_return_lines"
+
+    purchase_return_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("purchase_returns.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    qty_returned: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_cost_base: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+
+
+class PurLandedCostVoucher(CompanyScopedMixin, Base):
+    __tablename__ = "landed_cost_vouchers"
+    __table_args__ = (UniqueConstraint("company_id", "doc_no", name="uq_lcv_doc_no"),)
+
+    doc_no: Mapped[str] = mapped_column(String(30), nullable=False)
+    grn_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pur_goods_receipts.id"), nullable=False)
+    allocation_method: Mapped[str] = mapped_column(String(20), nullable=False, default="BY_VALUE")  # BY_VALUE, BY_QTY
+    total_landed_cost_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="DRAFT")
+
+
+class PurLandedCostAllocation(CompanyScopedMixin, Base):
+    __tablename__ = "landed_cost_allocations"
+
+    voucher_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("landed_cost_vouchers.id"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("mdm_products.id"), nullable=False)
+    allocated_cost_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+
+class PurThreeWayMatchResult(CompanyScopedMixin, Base):
+    __tablename__ = "three_way_match_results"
+
+    bill_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pur_supplier_bills.id"), nullable=False, index=True)
+    po_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    grn_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    qty_variance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    price_variance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    match_status: Mapped[str] = mapped_column(String(25), nullable=False)
+    overridden_by: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)

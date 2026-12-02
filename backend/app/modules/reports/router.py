@@ -19,7 +19,7 @@ from app.modules.mdm.models import MdmProduct
 from app.modules.payroll.models import PayRun
 from app.modules.sales.models import SalesInvoice
 
-router = APIRouter(prefix="/reports", tags=["M22 Reports & Analytics (30 Reports)"])
+router = APIRouter(prefix="/reports", tags=["M22 Reports & Analytics (32 Reports)"])
 
 STANDARD_REPORTS = [
     {"id": "RPT-001", "category": "Executive", "name_en": "Executive KPI Report", "name_km": "របាយការណ៍សូចនាករប្រតិបត្តិ"},
@@ -52,6 +52,8 @@ STANDARD_REPORTS = [
     {"id": "RPT-028", "category": "Projects", "name_en": "Project Profitability", "name_km": "ប្រាក់ចំណេញគម្រោង"},
     {"id": "RPT-029", "category": "Manufacturing", "name_en": "Production Cost", "name_km": "ថ្លៃដើមផលិតកម្ម"},
     {"id": "RPT-030", "category": "Tax", "name_en": "GDT Monthly Tax Return Summary", "name_km": "សង្ខេបប្រកាសពន្ធប្រចាំខែ"},
+    {"id": "RPT-031", "category": "Accounting", "name_en": "Multi-Branch Consolidated Statement", "name_km": "របាយការណ៍ហិរញ្ញវត្ថុរួមតាមសាខា"},
+    {"id": "RPT-032", "category": "Security", "name_en": "Audit Trail & Security Exception Log", "name_km": "កំណត់ត្រាសវនកម្ម និងសុវត្ថិភាព"},
 ]
 
 
@@ -136,7 +138,17 @@ async def export_report(
         for col_idx in range(1, len(headers) + 1):
             ws.cell(row=2, column=col_idx).font = Font(bold=True)
         for row in rows:
-            ws.append(row)
+            cleaned = []
+            for c in row:
+                if isinstance(c, str):
+                    try:
+                        if "." in c and c.replace(".", "", 1).lstrip("-").isdigit():
+                            cleaned.append(float(c))
+                            continue
+                    except Exception:
+                        pass
+                cleaned.append(c)
+            ws.append(cleaned)
         out = io.BytesIO()
         wb.save(out)
         out.seek(0)
@@ -151,11 +163,13 @@ async def export_report(
     html_headers = "".join(f"<th>{h}</th>" for h in headers)
     html = f"""
     <html><head><meta charset="utf-8"><style>
-    body {{ font-family: 'Noto Sans Khmer', 'Khmer OS', sans-serif; font-size: 11px; }}
+    body {{ font-family: 'Noto Sans Khmer', 'Khmer OS', sans-serif; font-size: 11px; position: relative; }}
+    .watermark {{ position: fixed; top: 40%; left: 22%; font-size: 48px; color: rgba(148,163,184,0.22); transform: rotate(-30deg); z-index: -1; }}
     table {{ width: 100%; border-collapse: collapse; margin-top: 12px; }}
     th, td {{ border: 1px solid #cbd5e1; padding: 6px; text-align: left; }}
     th {{ background: #0f172a; color: #fff; }}
     </style></head><body>
+    <div class="watermark">CONFIDENTIAL</div>
     <h2>{meta['id']} — {meta['name_en']} / {meta['name_km']}</h2>
     <table><thead><tr>{html_headers}</tr></thead><tbody>{html_rows}</tbody></table>
     </body></html>

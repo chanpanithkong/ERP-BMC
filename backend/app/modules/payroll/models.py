@@ -89,3 +89,31 @@ class PayPayslip(CompanyScopedMixin, Base):
     net_pay_base: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
 
     payroll_run: Mapped["PayRun"] = relationship("PayRun", back_populates="payslips")
+
+
+class PayStatutoryRateTable(CompanyScopedMixin, Base):
+    __tablename__ = "statutory_rate_tables"
+
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="KHR")
+
+
+class PayStatutoryBracket(CompanyScopedMixin, Base):
+    __tablename__ = "statutory_brackets"
+
+    table_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("statutory_rate_tables.id"), nullable=False, index=True)
+    min_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    max_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 4), nullable=True)
+    rate_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4), nullable=False)
+    deduction_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+
+
+class PayPayslipLine(CompanyScopedMixin, Base):
+    __tablename__ = "payslip_lines"
+
+    payslip_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("pay_payslips.id"), nullable=False, index=True)
+    line_type: Mapped[str] = mapped_column(String(20), nullable=False)  # EARNING, DEDUCTION, EMPLOYER_CONTRIB
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    description: Mapped[str] = mapped_column(String(160), nullable=False)
+    amount_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

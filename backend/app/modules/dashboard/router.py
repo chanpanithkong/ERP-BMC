@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.decimal_utils import ZERO_MONEY, round_money
@@ -130,6 +130,53 @@ async def dashboard_summary(
         )
     ).scalar_one()
 
+    # 12-Month Trend (FR-002)
+    trend_rows = (
+        await db.execute(
+            select(
+                extract("year", AccJournalEntry.posting_date).label("yr"),
+                extract("month", AccJournalEntry.posting_date).label("mo"),
+                AccAccount.account_type,
+                func.coalesce(func.sum(AccJournalLine.debit_base), 0).label("dr"),
+                func.coalesce(func.sum(AccJournalLine.credit_base), 0).label("cr"),
+            )
+            .join(AccJournalLine, AccJournalLine.journal_entry_id == AccJournalEntry.id)
+            .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+            .where(
+                AccJournalEntry.company_id == ctx.company_id,
+                AccJournalEntry.status == "POSTED",
+                AccAccount.account_type.in_(["REVENUE", "COGS", "EXPENSE"]),
+            )
+            .group_by("yr", "mo", AccAccount.account_type)
+            .order_by("yr", "mo")
+        )
+    ).all()
+
+    monthly_map: dict[str, dict[str, Decimal]] = {}
+    for tr in trend_rows:
+        ym = f"{int(tr.yr)}-{int(tr.mo):02d}"
+        if ym not in monthly_map:
+            monthly_map[ym] = {"revenue": ZERO_MONEY, "cogs": ZERO_MONEY, "expenses": ZERO_MONEY}
+        dr = Decimal(str(tr.dr))
+        cr = Decimal(str(tr.cr))
+        if tr.account_type == "REVENUE":
+            monthly_map[ym]["revenue"] = round_money(monthly_map[ym]["revenue"] + (cr - dr))
+        elif tr.account_type == "COGS":
+            monthly_map[ym]["cogs"] = round_money(monthly_map[ym]["cogs"] + (dr - cr))
+        elif tr.account_type == "EXPENSE":
+            monthly_map[ym]["expenses"] = round_money(monthly_map[ym]["expenses"] + (dr - cr))
+
+    monthly_trend = [
+        {
+            "month": ym,
+            "revenue": float(vals["revenue"]),
+            "cogs": float(vals["cogs"]),
+            "expenses": float(vals["expenses"]),
+            "net_profit": float(round_money(vals["revenue"] - vals["cogs"] - vals["expenses"])),
+        }
+        for ym, vals in sorted(monthly_map.items())
+    ]
+
     payload = {
         "kpis": {
             "total_revenue": str(revenue),
@@ -140,6 +187,7 @@ async def dashboard_summary(
             "inventory_valuation": str(inv_val),
             "pending_approvals": pending_approvals,
         },
+        "monthly_trend": monthly_trend,
         "ar_aging": _bucketize(ar_invoices),
         "ap_aging": _bucketize(ap_bills),
         "low_stock_alerts": [
@@ -154,3 +202,43 @@ async def dashboard_summary(
     }
     await cache.set(cache_key, json.dumps(payload), ex=60)
     return payload
+
+
+@router.get("/kpis")
+async def dashboard_kpis(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS API-M01-001: Executive KPI cards."""
+    summary = await dashboard_summary(ctx=ctx, db=db)
+    return summary["kpis"]
+
+
+@router.get("/charts")
+async def dashboard_charts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS API-M01-002: Monthly revenue/COGS/expense/net_profit chart & aging series."""
+    summary = await dashboard_summary(ctx=ctx, db=db)
+    return {
+        "monthly_trend": summary["monthly_trend"],
+        "ar_aging": summary["ar_aging"],
+        "ap_aging": summary["ap_aging"],
+    }
+
+
+@router.get("/alerts")
+async def dashboard_alerts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS API-M01-003: Operational low-stock and pending approval alerts."""
+    summary = await dashboard_summary(ctx=ctx, db=db)
+    return {
+        "pending_approvals": summary["kpis"]["pending_approvals"],
+        "low_stock_alerts": summary["low_stock_alerts"],
+    }
+
+
+@router.get("/drilldown")
+async def dashboard_drilldown(
+    metric: str = "revenue",
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SRS API-M01-004: Metric drilldown rows for executive cards."""
+    enforce_permission(ctx, "dashboard.view")
+    summary = await dashboard_summary(ctx=ctx, db=db)
+    return {"metric": metric, "monthly_trend": summary["monthly_trend"], "kpis": summary["kpis"]}
