@@ -1,0 +1,49 @@
+{
+  "app": {
+    "name": "ICT BMC SME-ERP",
+    "tagline": "Enterprise Resource Planning for Cambodia SMEs",
+    "logout": "Sign Out",
+    "searchPlaceholder": "Search modules, SKUs, invoices (Ctrl+K)...",
+    "company": "Company",
+    "branch": "Branch",
+    "online": "Online",
+    "offline": "Offline Queue Active"
+  },
+  "nav": {
+    "dashboard": "Executive Dashboard",
+    "org": "Organization & Periods",
+    "masterData": "Master Data",
+    "crm": "CRM & Customers",
+    "sales": "Sales & Tax Invoices",
+    "purchasing": "Purchasing & 3-Way Match",
+    "pos": "POS Terminal",
+    "inventory": "Inventory & WMS",
+    "accounting": "Accounting & GL",
+    "hrPayroll": "HR & Cambodia Payroll",
+    "expenses": "Expenses & Budgets",
+    "approvals": "Approval Workflows",
+    "reports": "Reports Center (30)",
+    "enterpriseOpt": "Mfg, Projects & Assets",
+    "admin": "System Admin & Audit"
+  },
+  "auth": {
+    "title": "Sign in to ICT BMC SME-ERP",
+    "subtitle": "Bilingual EN/KM | USD & KHR | Double-Entry GL",
+    "username": "Username or Email",
+    "password": "Password",
+    "totp": "TOTP MFA Code (if enabled)",
+    "submit": "Sign In",
+    "demoHint": "Demo accounts: admin / Admin@2026! | finance / Finance@2026! | cashier / Cashier@2026!"
+  },
+  "dashboard": {
+    "title": "Executive Dashboard",
+    "revenue": "Total Revenue",
+    "netProfit": "Net Profit",
+    "cashBank": "Cash & Bank",
+    "inventoryVal": "Inventory Valuation",
+    "pendingApprovals": "Pending Approvals",
+    "arAging": "AR Aging Summary",
+    "apAging": "AP Aging Summary",
+    "lowStock": "Low Stock Alerts"
+  }
+}
