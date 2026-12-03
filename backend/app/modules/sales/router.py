@@ -14,6 +14,7 @@ from app.core.exceptions import bad_request, conflict, not_found, unprocessable
 from app.core.rbac import CurrentUserContext, enforce_permission
 from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
+from app.modules.accounting.models import AccTaxLedgerEntry
 from app.modules.admin.service import check_idempotency, next_document_number, save_idempotency
 from app.modules.crm.models import CrmCustomer
 from app.modules.inventory.engine import issue_stock, receive_stock, release_reservation, reserve_stock
@@ -215,7 +216,10 @@ async def convert_quotation_to_so(
 @router.get("/orders")
 async def list_sales_orders(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "sales.view")
-    res = await db.execute(select(SalesOrder).where(SalesOrder.company_id == ctx.company_id))
+    stmt = select(SalesOrder).where(SalesOrder.company_id == ctx.company_id)
+    if ctx.record_scope == "own":
+        stmt = stmt.where(SalesOrder.created_by == ctx.user_id)
+    res = await db.execute(stmt)
     return [
         {
             "id": str(o.id),
@@ -649,6 +653,20 @@ async def post_sales_invoice(
     )
     inv.journal_entry_id = je.id
     inv.status = "POSTED"
+    if vat_base > ZERO_MONEY:
+        db.add(
+            AccTaxLedgerEntry(
+                company_id=ctx.company_id,
+                tax_type="VAT_OUTPUT",
+                source_doc_type="SALES_INVOICE",
+                source_doc_id=inv.id,
+                posting_date=inv.invoice_date,
+                taxable_base=rev_base,
+                tax_amount_base=vat_base,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
 
     resp = {
         "status": "POSTED",

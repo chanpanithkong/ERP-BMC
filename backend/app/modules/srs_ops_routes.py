@@ -28,18 +28,23 @@ from app.modules.crm.models import (
 )
 from app.modules.inventory.engine import issue_stock, receive_stock
 from app.modules.inventory.models import (
+    InvCostLayer,
     InvStockBalance,
     InvStockCount,
     InvStockCountLine,
+    InvStockReservation,
+    WmsBin,
+    WmsPackage,
     WmsPickList,
     WmsPickListLine,
     WmsPutawayTask,
     WmsQualityInspection,
     WmsStockTransfer,
     WmsWarehouse,
-    WmsBin,
 )
+from app.modules.manufacturing.models import MfgWorkOrder
 from app.modules.mdm.models import MdmProduct
+from app.modules.projects.models import PrjProject, PrjTimesheet
 from app.modules.purchasing.models import (
     PurGoodsReceipt,
     PurGrnLine,
@@ -55,6 +60,7 @@ from app.modules.purchasing.models import (
 )
 from app.modules.sales.models import (
     SalesInvoice,
+    SalesInvoiceLine,
     SalesQuotation,
     SalesQuotationLine,
     SalesReturn,
@@ -65,6 +71,7 @@ crm_ops_router = APIRouter(prefix="/crm", tags=["M05 CRM Extended Workflows"])
 sales_ops_router = APIRouter(prefix="/sales", tags=["M06 Sales Returns (SRS)"])
 pur_ops_router = APIRouter(prefix="/purchasing", tags=["M07 Purchasing RFQs, Returns & Landed Cost"])
 warehouse_router = APIRouter(prefix="/warehouse", tags=["M10 Warehouse Management"])
+ops_ext_router = APIRouter(tags=["SRS v1.0 Inventory, Manufacturing & Projects Extended"])
 
 
 # ---------------------------------------------------------------------------
@@ -750,3 +757,168 @@ async def wh_transfers(ctx: CurrentUserContext = Depends(get_current_user), db: 
     enforce_permission(ctx, "wms.view")
     rows = (await db.execute(select(WmsStockTransfer).where(WmsStockTransfer.company_id == ctx.company_id))).scalars().all()
     return [{"id": str(t.id), "doc_no": t.doc_no, "qty": str(t.qty), "status": t.status} for t in rows]
+
+
+class PackageCreate(BaseModel):
+    delivery_id: Optional[uuid.UUID] = None
+    package_no: str
+    weight_kg: Decimal = Decimal("1.0000")
+
+
+@warehouse_router.get("/packages")
+async def wh_list_packages(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "wms.view")
+    rows = (await db.execute(select(WmsPackage).where(WmsPackage.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(p.id), "package_no": p.package_no, "weight_kg": str(p.weight_kg), "status": p.status} for p in rows]
+
+
+@warehouse_router.post("/packages", status_code=201)
+async def wh_create_package(payload: PackageCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "wms.create")
+    p = WmsPackage(company_id=ctx.company_id, delivery_id=payload.delivery_id, package_no=payload.package_no, weight_kg=round_money(payload.weight_kg), status="PACKED", created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(p)
+    await db.commit()
+    return {"id": str(p.id), "package_no": p.package_no, "status": p.status}
+
+
+@ops_ext_router.get("/inventory/lots")
+async def inv_list_lots(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "inventory.view")
+    rows = (
+        await db.execute(
+            select(InvCostLayer, MdmProduct.sku, MdmProduct.name_en)
+            .join(MdmProduct, MdmProduct.id == InvCostLayer.product_id)
+            .where(InvCostLayer.company_id == ctx.company_id, InvCostLayer.remaining_qty > ZERO_QTY)
+            .order_by(InvCostLayer.received_at.asc())
+        )
+    ).all()
+    return [
+        {
+            "id": str(layer.id),
+            "sku": sku,
+            "product_name": name_en,
+            "lot_no": layer.lot_no or "-",
+            "serial_no": layer.serial_no or "-",
+            "expiry_date": layer.expiry_date.isoformat() if layer.expiry_date else None,
+            "remaining_qty": str(layer.remaining_qty),
+            "unit_cost_base": str(layer.unit_cost_base),
+        }
+        for layer, sku, name_en in rows
+    ]
+
+
+@ops_ext_router.get("/inventory/valuation")
+async def inv_valuation_summary(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "inventory.view")
+    rows = (
+        await db.execute(
+            select(InvStockBalance, MdmProduct.sku, MdmProduct.name_en, MdmProduct.costing_method)
+            .join(MdmProduct, MdmProduct.id == InvStockBalance.product_id)
+            .where(InvStockBalance.company_id == ctx.company_id)
+        )
+    ).all()
+    items = []
+    grand_total = ZERO_MONEY
+    for bal, sku, name_en, method in rows:
+        val = round_money(bal.qty_on_hand * bal.wac_unit_cost)
+        grand_total = round_money(grand_total + val)
+        items.append({"sku": sku, "product_name": name_en, "method": method, "qty_on_hand": str(bal.qty_on_hand), "wac_unit_cost": str(bal.wac_unit_cost), "total_value_base": str(val)})
+    return {"total_valuation_base": str(grand_total), "items": items}
+
+
+@ops_ext_router.get("/inventory/reorder")
+async def inv_reorder_alerts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "inventory.view")
+    rows = (
+        await db.execute(
+            select(MdmProduct, InvStockBalance)
+            .join(InvStockBalance, InvStockBalance.product_id == MdmProduct.id)
+            .where(MdmProduct.company_id == ctx.company_id)
+        )
+    ).all()
+    alerts = []
+    for p, bal in rows:
+        avail = round_qty(bal.qty_on_hand - bal.qty_reserved)
+        if avail <= p.reorder_point:
+            alerts.append({"product_id": str(p.id), "sku": p.sku, "name_en": p.name_en, "available_qty": str(avail), "reorder_point": str(p.reorder_point), "reorder_qty": str(p.reorder_qty)})
+    return alerts
+
+
+@ops_ext_router.get("/inventory/reservations")
+async def inv_list_reservations(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "inventory.view")
+    rows = (await db.execute(select(InvStockReservation).where(InvStockReservation.company_id == ctx.company_id, InvStockReservation.status == "ACTIVE"))).scalars().all()
+    return [{"id": str(r.id), "product_id": str(r.product_id), "source_type": r.source_type, "source_id": str(r.source_id), "qty_reserved": str(r.qty_reserved), "status": r.status} for r in rows]
+
+
+@ops_ext_router.post("/mfg/work-orders/{wo_id}/start")
+async def start_work_order(wo_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mfg.update")
+    wo = (await db.execute(select(MfgWorkOrder).where(MfgWorkOrder.id == wo_id, MfgWorkOrder.company_id == ctx.company_id))).scalar_one_or_none()
+    if not wo:
+        raise not_found("Work Order", wo_id)
+    if wo.status != "DRAFT":
+        raise conflict(f"Work order is {wo.status}")
+    wo.status = "IN_PROGRESS"
+    await db.commit()
+    return {"id": str(wo.id), "doc_no": wo.doc_no, "status": wo.status}
+
+
+@ops_ext_router.get("/projects/timesheets")
+async def list_project_timesheets(project_id: Optional[uuid.UUID] = None, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "projects.view")
+    stmt = select(PrjTimesheet).where(PrjTimesheet.company_id == ctx.company_id)
+    if project_id:
+        stmt = stmt.where(PrjTimesheet.project_id == project_id)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [{"id": str(t.id), "project_id": str(t.project_id), "employee_id": str(t.employee_id), "work_date": t.work_date.isoformat(), "hours": str(t.hours), "hourly_bill_rate_base": str(t.hourly_bill_rate_base), "is_billable": t.is_billable, "is_billed": t.is_billed} for t in rows]
+
+
+@ops_ext_router.post("/projects/{project_id}/bill", status_code=201)
+async def bill_project_timesheets(project_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS M12 FR-126: Convert unbilled billable project timesheets into a Sales Invoice (DRAFT)."""
+    enforce_permission(ctx, "sales.create")
+    prj = (await db.execute(select(PrjProject).where(PrjProject.id == project_id, PrjProject.company_id == ctx.company_id))).scalar_one_or_none()
+    if not prj:
+        raise not_found("Project", project_id)
+    cust_id = prj.customer_id
+    if not cust_id:
+        cust = (await db.execute(select(CrmCustomer).where(CrmCustomer.company_id == ctx.company_id).limit(1))).scalar_one_or_none()
+        if not cust:
+            raise bad_request("No customer found for project billing")
+        cust_id = cust.id
+    sheets = (await db.execute(select(PrjTimesheet).where(PrjTimesheet.company_id == ctx.company_id, PrjTimesheet.project_id == prj.id, PrjTimesheet.is_billable.is_(True), PrjTimesheet.is_billed.is_(False)))).scalars().all()
+    if not sheets:
+        raise bad_request("No unbilled billable timesheets found for this project")
+    prod = (await db.execute(select(MdmProduct).where(MdmProduct.company_id == ctx.company_id).limit(1))).scalar_one()
+
+    total = ZERO_MONEY
+    total_hours = ZERO_QTY
+    for s in sheets:
+        total = round_money(total + round_money(s.hours * s.hourly_bill_rate_base))
+        total_hours = round_qty(total_hours + s.hours)
+        s.is_billed = True
+
+    doc_no = await next_document_number(db, ctx.company_id, "INV", prefix="INV")
+    today = date.today()
+    inv = SalesInvoice(
+        company_id=ctx.company_id,
+        branch_id=ctx.active_branch_id,
+        doc_no=doc_no,
+        customer_id=cust_id,
+        invoice_date=today,
+        due_date=today + timedelta(days=30),
+        subtotal_txn=total,
+        tax_amount_txn=ZERO_MONEY,
+        total_amount_txn=total,
+        total_amount_base=total,
+        balance_due_txn=total,
+        status="DRAFT",
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(inv)
+    await db.flush()
+    db.add(SalesInvoiceLine(company_id=ctx.company_id, invoice_id=inv.id, product_id=prod.id, description=f"Project Billing {prj.project_code} ({total_hours}h)", qty=total_hours, unit_price_txn=round_money(total / total_hours), tax_rate_pct=Decimal("0.000"), tax_amount_txn=ZERO_MONEY, line_total_txn=total, created_by=ctx.user_id, updated_by=ctx.user_id))
+    await db.commit()
+    return {"project_id": str(prj.id), "invoice_id": str(inv.id), "doc_no": inv.doc_no, "billed_amount_base": str(total)}

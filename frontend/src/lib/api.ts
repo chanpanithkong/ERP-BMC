@@ -103,3 +103,40 @@ export function getExportUrl(reportId: string, fmt: 'pdf' | 'xlsx' | 'csv'): str
 export function getTaxInvoicePdfUrl(invoiceId: string): string {
   return `${getApiBase()}/documents/tax-invoice/${invoiceId}/pdf`;
 }
+
+export async function downloadAuthenticatedFile(path: string, filename: string): Promise<void> {
+  const token = getStoredToken();
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const activeCompany = typeof window !== 'undefined' ? localStorage.getItem('sme_erp_company_id') : null;
+  const activeBranch = typeof window !== 'undefined' ? localStorage.getItem('sme_erp_branch_id') : null;
+  if (activeCompany) headers.set('X-Company-ID', activeCompany);
+  if (activeBranch) headers.set('X-Branch-ID', activeBranch);
+
+  const res = await fetch(`${getApiBase()}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    let msg = `Download failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: { message?: string }; message?: string };
+      msg = body.error?.message || body.message || msg;
+    } catch {
+      // keep HTTP status fallback
+    }
+    throw new Error(msg);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  if (contentType.includes('text/html') || contentType.includes('application/pdf')) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

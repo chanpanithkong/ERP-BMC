@@ -27,6 +27,14 @@ export default function ApprovalsPage() {
     queryKey: ['apr-pending'],
     queryFn: () => apiFetch<PendingApproval[]>('/approvals/pending'),
   });
+  const { data: rules } = useQuery({
+    queryKey: ['wf-rules'],
+    queryFn: () => apiFetch<Array<{ id: string; document_type: string; step_order: number; min_amount_base: string; approver_role_code: string }>>('/workflow/rules'),
+  });
+  const { data: delegations } = useQuery({
+    queryKey: ['wf-delegations'],
+    queryFn: () => apiFetch<Array<{ id: string; start_date: string; end_date: string; is_active: boolean }>>('/workflow/delegations'),
+  });
 
   const decide = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: 'APPROVE' | 'REJECT' }) =>
@@ -80,6 +88,35 @@ export default function ApprovalsPage() {
               </Card>
             ))
           )}
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="p-4 space-y-2 text-xs">
+            <h2 className="text-sm font-semibold">Approval Matrix Rules ({rules?.length || 0})</h2>
+            {rules?.length ? (
+              rules.map((r) => (
+                <div key={r.id} className="flex justify-between rounded border px-2.5 py-1.5">
+                  <span>{r.document_type} (Step {r.step_order})</span>
+                  <span>&ge; ${Number(r.min_amount_base).toFixed(2)} &rarr; {r.approver_role_code}</span>
+                </div>
+              ))
+            ) : (
+              <p className="text-muted-foreground">Default single-step SoD role routing active.</p>
+            )}
+          </Card>
+          <Card className="p-4 space-y-2 text-xs">
+            <h2 className="text-sm font-semibold">Active Delegations ({delegations?.length || 0})</h2>
+            {delegations?.length ? (
+              delegations.map((d) => (
+                <div key={d.id} className="flex justify-between rounded border px-2.5 py-1.5">
+                  <span>{d.start_date} &rarr; {d.end_date}</span>
+                  <Badge tone={d.is_active ? 'success' : 'default'}>{d.is_active ? 'ACTIVE' : 'EXPIRED'}</Badge>
+                </div>
+              ))
+            ) : (
+              <p className="text-muted-foreground">No approval delegations configured.</p>
+            )}
+          </Card>
         </div>
       </div>
     </ErpShell>

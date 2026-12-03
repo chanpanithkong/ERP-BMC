@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Badge, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface ProductRow {
@@ -21,6 +21,20 @@ interface ProductRow {
   standard_cost: string;
 }
 
+interface BrandRow {
+  id: string;
+  code: string;
+  name_en: string;
+}
+
+interface PriceListRow {
+  id: string;
+  name_en: string;
+  currency: string;
+  customer_tier: string;
+  valid_from: string;
+}
+
 export default function MasterDataPage() {
   const t = useTranslations('pages.masterData');
   const qc = useQueryClient();
@@ -29,10 +43,37 @@ export default function MasterDataPage() {
   const [nameKm, setNameKm] = useState('');
   const [price, setPrice] = useState('100.0000');
   const [costing, setCosting] = useState('WAC');
+  const [brandCode, setBrandCode] = useState('');
+  const [brandName, setBrandName] = useState('');
+  const [plName, setPlName] = useState('');
+  const [plTier, setPlTier] = useState('VIP');
 
   const { data } = useQuery({
     queryKey: ['mdm-products'],
     queryFn: () => apiFetch<{ items: ProductRow[] }>('/mdm/products?limit=200'),
+  });
+  const { data: brands } = useQuery({ queryKey: ['mdm-brands'], queryFn: () => apiFetch<BrandRow[]>('/mdm/brands') });
+  const { data: priceLists } = useQuery({ queryKey: ['mdm-price-lists'], queryFn: () => apiFetch<PriceListRow[]>('/mdm/price-lists') });
+
+  const createBrand = useMutation({
+    mutationFn: () => apiFetch('/mdm/brands', { method: 'POST', body: JSON.stringify({ code: brandCode, name_en: brandName }) }),
+    onSuccess: () => {
+      setBrandCode('');
+      setBrandName('');
+      qc.invalidateQueries({ queryKey: ['mdm-brands'] });
+    },
+  });
+
+  const createPriceList = useMutation({
+    mutationFn: () =>
+      apiFetch('/mdm/price-lists', {
+        method: 'POST',
+        body: JSON.stringify({ name_en: plName, customer_tier: plTier, valid_from: new Date().toISOString().slice(0, 10), items: [] }),
+      }),
+    onSuccess: () => {
+      setPlName('');
+      qc.invalidateQueries({ queryKey: ['mdm-price-lists'] });
+    },
   });
 
   const createProd = useMutation({
@@ -92,6 +133,65 @@ export default function MasterDataPage() {
         </Card>
 
         <DataTable columns={columns} data={data?.items || []} searchPlaceholder={t('searchPlaceholder')} />
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>Brands & Manufacturers</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createBrand.mutate();
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <Input value={brandCode} onChange={(e) => setBrandCode(e.target.value)} placeholder="Code (e.g. HP)" required className="w-32" />
+                <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Brand Name" required className="flex-1" />
+                <Button type="submit" size="sm">Add Brand</Button>
+              </form>
+              <div className="space-y-1.5 text-xs">
+                {(brands || []).map((b) => (
+                  <div key={b.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                    <span className="font-mono font-medium">{b.code}</span>
+                    <span>{b.name_en}</span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Customer Price Lists</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createPriceList.mutate();
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <Input value={plName} onChange={(e) => setPlName(e.target.value)} placeholder="Price List Name" required className="flex-1" />
+                <NativeSelect value={plTier} onChange={(e) => setPlTier(e.target.value)} className="w-32">
+                  <option value="STANDARD">STANDARD</option>
+                  <option value="VIP">VIP</option>
+                  <option value="WHOLESALE">WHOLESALE</option>
+                </NativeSelect>
+                <Button type="submit" size="sm">Add Price List</Button>
+              </form>
+              <div className="space-y-1.5 text-xs">
+                {(priceLists || []).map((p) => (
+                  <div key={p.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                    <span className="font-medium">{p.name_en}</span>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="info">{p.customer_tier}</Badge>
+                      <span className="font-mono text-muted-foreground">{p.currency}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </ErpShell>
   );

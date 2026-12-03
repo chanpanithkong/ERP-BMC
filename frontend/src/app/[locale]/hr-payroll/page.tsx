@@ -43,6 +43,8 @@ export default function HrPayrollPage() {
 
   const { data: employees } = useQuery({ queryKey: ['hr-employees'], queryFn: () => apiFetch<EmployeeRow[]>('/hr/employees') });
   const { data: runs } = useQuery({ queryKey: ['pay-runs'], queryFn: () => apiFetch<PayRunRow[]>('/payroll/runs') });
+  const { data: statutory } = useQuery({ queryKey: ['pay-stat'], queryFn: () => apiFetch<Array<{ id: string; config_name: string; effective_from: string; nssf_wage_floor_khr: string; nssf_wage_ceiling_khr: string; nssf_occ_risk_er_pct: string; nssf_health_er_pct: string; nssf_pension_er_pct: string; nssf_pension_ee_pct: string; tos_dependent_relief_khr: string }>>('/payroll/statutory') });
+  const { data: holidays } = useQuery({ queryKey: ['hr-holidays'], queryFn: () => apiFetch<Array<{ id: string; holiday_date: string; name_en: string; name_km: string }>>('/hr/holidays') });
 
   const computeRun = useMutation({
     mutationFn: () =>
@@ -121,6 +123,36 @@ export default function HrPayrollPage() {
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('empTitle')}</h2>
           <DataTable columns={empCols} data={employees || []} />
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
+            <h3 className="text-sm font-semibold">Cambodia Statutory NSSF & ToS Config</h3>
+            {statutory?.map((s) => (
+              <div key={s.id} className="space-y-1">
+                <p className="font-medium">{s.config_name} (Effective: {s.effective_from})</p>
+                <p className="text-muted-foreground">
+                  NSSF Floor: {Number(s.nssf_wage_floor_khr).toLocaleString()} KHR · Ceiling: {Number(s.nssf_wage_ceiling_khr).toLocaleString()} KHR · Dependent Rebate: {Number(s.tos_dependent_relief_khr).toLocaleString()} KHR
+                </p>
+                <p className="text-muted-foreground">
+                  NSSF Rates: Occ Risk {s.nssf_occ_risk_er_pct}% ER · Health {s.nssf_health_er_pct}% ER · Pension {s.nssf_pension_ee_pct}% EE / {s.nssf_pension_er_pct}% ER
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
+            <h3 className="text-sm font-semibold">Public Holidays Calendar ({holidays?.length || 0})</h3>
+            {holidays?.length ? (
+              holidays.map((h) => (
+                <div key={h.id} className="flex justify-between border-b py-1 last:border-0">
+                  <span>{h.name_en} ({h.name_km})</span>
+                  <span className="font-mono">{h.holiday_date}</span>
+                </div>
+              ))
+            ) : (
+              <p className="text-muted-foreground">No holidays configured yet.</p>
+            )}
+          </div>
         </div>
       </div>
     </ErpShell>

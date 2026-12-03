@@ -43,7 +43,7 @@ from app.modules.reports.router import router as reports_router
 from app.modules.sales.router import router as sales_router
 from app.modules.srs_endpoints import master_router, platform_router
 from app.modules.srs_fin_routes import assets_router, fin_ext_router, workflow_router
-from app.modules.srs_ops_routes import crm_ops_router, pur_ops_router, sales_ops_router, warehouse_router
+from app.modules.srs_ops_routes import crm_ops_router, ops_ext_router, pur_ops_router, sales_ops_router, warehouse_router
 from app.seed import seed_initial_data
 
 settings = get_settings()
@@ -175,5 +175,6 @@ for router in [
     admin_router,
     platform_router,
     fin_ext_router,
+    ops_ext_router,
 ]:
     app.include_router(router, prefix=settings.API_V1_PREFIX)

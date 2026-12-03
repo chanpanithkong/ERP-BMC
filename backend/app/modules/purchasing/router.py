@@ -16,6 +16,8 @@ from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
 from app.modules.admin.service import check_idempotency, next_document_number, save_idempotency
 from app.modules.inventory.engine import receive_stock
+from app.modules.accounting.models import AccTaxLedgerEntry
+from app.modules.admin.service import write_audit_log
 from app.modules.purchasing.models import (
     PurBillLine,
     PurGoodsReceipt,
@@ -25,6 +27,7 @@ from app.modules.purchasing.models import (
     PurRequisition,
     PurSupplier,
     PurSupplierBill,
+    PurThreeWayMatchResult,
 )
 
 router = APIRouter(prefix="/purchasing", tags=["M07 Suppliers & Purchasing (P2P)"])
@@ -137,7 +140,10 @@ async def create_supplier(
 @router.get("/orders")
 async def list_purchase_orders(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "purchasing.view")
-    res = await db.execute(select(PurOrder).where(PurOrder.company_id == ctx.company_id))
+    stmt = select(PurOrder).where(PurOrder.company_id == ctx.company_id)
+    if ctx.record_scope == "own":
+        stmt = stmt.where(PurOrder.created_by == ctx.user_id)
+    res = await db.execute(stmt)
     return [
         {
             "id": str(p.id),
@@ -498,11 +504,17 @@ async def post_supplier_bill(
     bill_id: uuid.UUID,
     override_variance: bool = False,
     tolerance_pct: Decimal = Decimal("2.0"),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     ctx: CurrentUserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """BR-012 / AC-004: 3-Way Match Gate (PO / GRN / Bill within 2% price tolerance) + Dr GRNI + VAT / Cr AP."""
     enforce_permission(ctx, "purchasing.override_match" if override_variance else "purchasing.post")
+    endpoint = f"POST:/purchasing/bills/{bill_id}/post"
+    if not override_variance:
+        cached = await check_idempotency(db, ctx.company_id, idempotency_key, endpoint)
+        if cached:
+            return {**cached, "idempotency_replayed": True}
     bill = (
         await db.execute(select(PurSupplierBill).where(PurSupplierBill.id == bill_id, PurSupplierBill.company_id == ctx.company_id))
     ).scalar_one_or_none()
@@ -538,6 +550,17 @@ async def post_supplier_bill(
         if variance_detected and not override_variance:
             bill.match_status = "VARIANCE_HOLD"
             bill.status = "VARIANCE_HOLD"
+            db.add(
+                PurThreeWayMatchResult(
+                    company_id=ctx.company_id,
+                    bill_id=bill.id,
+                    po_id=bill.purchase_order_id,
+                    grn_id=bill.grn_id,
+                    match_status="VARIANCE_HOLD",
+                    created_by=ctx.user_id,
+                    updated_by=ctx.user_id,
+                )
+            )
             await db.commit()
             return {
                 "status": "VARIANCE_HOLD",
@@ -546,6 +569,18 @@ async def post_supplier_bill(
                 "reasons": variance_reasons,
             }
         bill.match_status = "OVERRIDDEN" if variance_detected else "MATCHED"
+        db.add(
+            PurThreeWayMatchResult(
+                company_id=ctx.company_id,
+                bill_id=bill.id,
+                po_id=bill.purchase_order_id,
+                grn_id=bill.grn_id,
+                match_status=bill.match_status,
+                overridden_by=ctx.user_id if variance_detected else None,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
         for bl in bill_lines:
             if bl.purchase_order_line_id and str(bl.purchase_order_line_id) in po_lines:
                 pol = po_lines[str(bl.purchase_order_line_id)]
@@ -568,6 +603,19 @@ async def post_supplier_bill(
     ]
     if vat_base > ZERO_MONEY:
         je_lines.append(JournalLineInput(account_code="1250", debit_base=vat_base, description=f"Input VAT {bill.doc_no}"))
+        db.add(
+            AccTaxLedgerEntry(
+                company_id=ctx.company_id,
+                tax_type="VAT_INPUT",
+                source_doc_type="SUPPLIER_BILL",
+                source_doc_id=bill.id,
+                posting_date=bill.bill_date,
+                taxable_base=net_base,
+                tax_amount_base=vat_base,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
 
     je = await post_journal_entry(
         db,
@@ -584,5 +632,29 @@ async def post_supplier_bill(
     )
     bill.journal_entry_id = je.id
     bill.status = "POSTED"
+    resp = {"status": "POSTED", "match_status": bill.match_status, "bill_id": str(bill.id), "journal_entry_id": str(je.id)}
+    await save_idempotency(db, ctx.company_id, idempotency_key, endpoint, 200, resp)
     await db.commit()
-    return {"status": "POSTED", "match_status": bill.match_status, "bill_id": str(bill.id), "journal_entry_id": str(je.id)}
+    return resp
+
+
+@router.post("/bills/{bill_id}/override-match")
+async def override_bill_three_way_match(
+    bill_id: uuid.UUID,
+    reason: str = "Finance Manager variance override",
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SRS API-PUR: Explicit Finance Manager override for 3-way match VARIANCE_HOLD bills."""
+    res = await post_supplier_bill(bill_id=bill_id, override_variance=True, idempotency_key=None, ctx=ctx, db=db)
+    await write_audit_log(
+        db,
+        company_id=ctx.company_id,
+        actor_id=ctx.user_id,
+        entity_type="pur_supplier_bills",
+        entity_id=bill_id,
+        action="THREE_WAY_MATCH_OVERRIDE",
+        before_after={"reason": reason},
+    )
+    await db.commit()
+    return {**res, "override_reason": reason}

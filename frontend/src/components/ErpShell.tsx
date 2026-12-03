@@ -181,6 +181,35 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
   ];
 
   const flatItems = navGroups.flatMap((g) => g.items.map((i) => ({ ...i, section: g.label })));
+  const searchItems = [
+    ...flatItems,
+    { href: '/sales/orders', label: 'Sales Orders', icon: ShoppingCart, section: 'Sales' },
+    { href: '/sales/invoices', label: 'Sales Invoices', icon: ShoppingCart, section: 'Sales' },
+    { href: '/sales/returns', label: 'Sales Returns (PR-03)', icon: ShoppingCart, section: 'Sales' },
+    { href: '/purchasing/rfqs', label: 'Purchasing RFQs', icon: ShoppingBag, section: 'Purchasing' },
+    { href: '/purchasing/landed-costs', label: 'Landed Costs (PR-17)', icon: ShoppingBag, section: 'Purchasing' },
+    { href: '/warehouse/counts', label: 'Cycle Counts (PR-14)', icon: Warehouse, section: 'Warehouse' },
+    { href: '/warehouse/transfers', label: 'Warehouse Transfers', icon: Warehouse, section: 'Warehouse' },
+    { href: '/inventory/lots', label: 'Inventory Lots & Batches', icon: Warehouse, section: 'Inventory' },
+    { href: '/inventory/reorder', label: 'Reorder Point Alerts', icon: Warehouse, section: 'Inventory' },
+    { href: '/accounting/journals', label: 'Journal Entries', icon: Calculator, section: 'Accounting' },
+    { href: '/accounting/posting-rules', label: '28 GL Posting Rules', icon: Calculator, section: 'Accounting' },
+    { href: '/accounting/reports', label: 'Financial Reports (32)', icon: FileBarChart2, section: 'Accounting' },
+    { href: '/hr/employees', label: 'Employees Directory', icon: Users, section: 'HR' },
+    { href: '/hr/contracts', label: 'Employment Contracts', icon: Users, section: 'HR' },
+    { href: '/hr/holidays', label: 'Public Holidays (KH)', icon: Users, section: 'HR' },
+    { href: '/payroll/runs', label: 'Payroll Runs (ToS/NSSF)', icon: Wallet, section: 'Payroll' },
+    { href: '/payroll/statutory', label: 'Statutory ToS & NSSF', icon: Wallet, section: 'Payroll' },
+    { href: '/expenses/claims', label: 'Expense Claims', icon: Receipt, section: 'Expenses' },
+    { href: '/expenses/budgets', label: 'Expense Budgets', icon: Receipt, section: 'Expenses' },
+    { href: '/manufacturing/boms', label: 'Bills of Materials (BOM)', icon: Cpu, section: 'Manufacturing' },
+    { href: '/manufacturing/work-orders', label: 'Work Orders', icon: Cpu, section: 'Manufacturing' },
+    { href: '/projects/timesheets', label: 'Project Timesheets & Billing', icon: Cpu, section: 'Projects' },
+    { href: '/approvals/setup', label: 'Approval Rules Setup', icon: Settings, section: 'Governance' },
+    { href: '/crm/opportunities', label: 'CRM Opportunities', icon: Users, section: 'CRM' },
+    { href: '/admin/audit-log', label: 'Audit Trail (SHA-256)', icon: Settings, section: 'Admin' },
+    { href: '/admin/imports', label: 'Data Import Jobs', icon: Settings, section: 'Admin' },
+  ];
   const currentItem = flatItems.find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
   const selectedBranch = branches.find((b) => b.id === activeBranch) || branches[0];
   const displayName = user ? (locale === 'km' && user.full_name_km ? user.full_name_km : user.full_name_en) : '';
@@ -380,7 +409,7 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && searchQuery.trim()) {
-                      const hit = flatItems.find((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase()) || i.href.includes(searchQuery.toLowerCase()));
+                      const hit = searchItems.find((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase()) || i.href.includes(searchQuery.toLowerCase()));
                       if (hit) {
                         setSearchFocused(false);
                         setSearchQuery('');
@@ -396,7 +425,7 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
                 </kbd>
                 {searchFocused && searchQuery.trim() && (
                   <div className="absolute left-0 right-0 z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1.5 shadow-xl">
-                    {flatItems
+                    {searchItems
                       .filter((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase()) || i.href.includes(searchQuery.toLowerCase()))
                       .map((hit) => {
                         const HitIcon = hit.icon;

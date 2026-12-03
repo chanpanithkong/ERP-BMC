@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from app.core.deps import get_current_user
 from app.core.exceptions import bad_request, not_found
 from app.core.rbac import CurrentUserContext, enforce_permission
 from app.db.session import get_db
+from app.modules.admin.service import check_idempotency, save_idempotency
 from app.modules.accounting.engine import (
     JournalLineInput,
     post_journal_entry,
@@ -174,10 +175,17 @@ async def list_journals(ctx: CurrentUserContext = Depends(get_current_user), db:
 @router.post("/journals/post", status_code=201)
 async def create_and_post_journal(
     payload: JournalPostRequest,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     ctx: CurrentUserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     enforce_permission(ctx, "accounting.post")
+    req_dump = payload.model_dump(mode="json")
+    cached = await check_idempotency(
+        db, ctx.company_id, idempotency_key, "/accounting/journals/post", request_payload=req_dump
+    )
+    if cached:
+        return cached
     je = await post_journal_entry(
         db,
         company_id=ctx.company_id,
@@ -197,14 +205,18 @@ async def create_and_post_journal(
             for ln in payload.lines
         ],
     )
-    await db.commit()
-    return {
+    resp_body = {
         "id": str(je.id),
         "je_no": je.je_no,
         "status": je.status,
         "total_debit_base": str(je.total_debit_base),
         "total_credit_base": str(je.total_credit_base),
     }
+    await save_idempotency(
+        db, ctx.company_id, idempotency_key, "/accounting/journals/post", 201, resp_body, request_payload=req_dump
+    )
+    await db.commit()
+    return resp_body
 
 
 @router.post("/journals/{journal_id}/reverse")
@@ -271,10 +283,17 @@ async def create_bank_account(
 @router.post("/payments", status_code=201)
 async def create_payment(
     payload: PaymentCreateRequest,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     ctx: CurrentUserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     enforce_permission(ctx, "accounting.post")
+    req_dump = payload.model_dump(mode="json")
+    cached = await check_idempotency(
+        db, ctx.company_id, idempotency_key, "/accounting/payments", request_payload=req_dump
+    )
+    if cached:
+        return cached
     pay = await record_ar_ap_payment(
         db,
         company_id=ctx.company_id,
@@ -291,13 +310,17 @@ async def create_payment(
         allocations=[{"target_id": a.target_id, "allocated_txn": a.allocated_txn} for a in payload.allocations],
         reference_no=payload.reference_no,
     )
-    await db.commit()
-    return {
+    resp_body = {
         "id": str(pay.id),
         "doc_no": pay.doc_no,
         "amount_base": str(pay.amount_base),
         "journal_entry_id": str(pay.journal_entry_id),
     }
+    await save_idempotency(
+        db, ctx.company_id, idempotency_key, "/accounting/payments", 201, resp_body, request_payload=req_dump
+    )
+    await db.commit()
+    return resp_body
 
 
 @router.post("/bank-reconciliations", status_code=201)

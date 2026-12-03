@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface BalanceRow {
@@ -30,6 +30,26 @@ interface LedgerRow {
   posted_at: string;
 }
 
+interface LotRow {
+  id: string;
+  sku: string;
+  product_name: string;
+  lot_no: string;
+  serial_no: string;
+  expiry_date: string | null;
+  remaining_qty: string;
+  unit_cost_base: string;
+}
+
+interface ReorderRow {
+  product_id: string;
+  sku: string;
+  name_en: string;
+  available_qty: string;
+  reorder_point: string;
+  reorder_qty: string;
+}
+
 export default function InventoryPage() {
   const t = useTranslations('pages.inventory');
   const tCommon = useTranslations('common');
@@ -43,6 +63,9 @@ export default function InventoryPage() {
 
   const { data: balances } = useQuery({ queryKey: ['inv-balances'], queryFn: () => apiFetch<BalanceRow[]>('/inventory/balances') });
   const { data: ledger } = useQuery({ queryKey: ['inv-ledger'], queryFn: () => apiFetch<LedgerRow[]>('/inventory/ledger') });
+  const { data: valuation } = useQuery({ queryKey: ['inv-valuation'], queryFn: () => apiFetch<{ total_valuation_base: string }>('/inventory/valuation') });
+  const { data: lots } = useQuery({ queryKey: ['inv-lots'], queryFn: () => apiFetch<LotRow[]>('/inventory/lots') });
+  const { data: reorder } = useQuery({ queryKey: ['inv-reorder'], queryFn: () => apiFetch<ReorderRow[]>('/inventory/reorder') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
   const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
 
@@ -87,7 +110,18 @@ export default function InventoryPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={Package} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={Package}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            valuation ? (
+              <Badge tone="info" className="font-mono text-xs">
+                Total Valuation: ${Number(valuation.total_valuation_base).toLocaleString()}
+              </Badge>
+            ) : null
+          }
+        />
 
         {err && <Alert tone="danger">{err}</Alert>}
 
@@ -126,6 +160,48 @@ export default function InventoryPage() {
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('ledgerTitle')}</h2>
           <DataTable columns={ledgerCols} data={ledger || []} />
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>FIFO / Batch Lots</CardTitle></CardHeader>
+            <CardContent className="space-y-1.5 text-xs">
+              {(!lots || lots.length === 0) ? (
+                <p className="text-muted-foreground">No active cost lots.</p>
+              ) : (
+                lots.slice(0, 12).map((l) => (
+                  <div key={l.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                    <span>
+                      <span className="font-mono font-semibold">{l.sku}</span> — Lot {l.lot_no}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {l.remaining_qty} @ ${l.unit_cost_base}
+                    </span>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Reorder Alerts</CardTitle></CardHeader>
+            <CardContent className="space-y-1.5 text-xs">
+              {(!reorder || reorder.length === 0) ? (
+                <p className="text-muted-foreground">All stocked SKUs are above reorder point.</p>
+              ) : (
+                reorder.map((r) => (
+                  <div key={r.product_id} className="flex items-center justify-between rounded border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5">
+                    <span>
+                      <span className="font-mono font-semibold">{r.sku}</span> — {r.name_en}
+                    </span>
+                    <Badge tone="warning">
+                      Avail {r.available_qty} / Min {r.reorder_point} (Order {r.reorder_qty})
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
     </ErpShell>

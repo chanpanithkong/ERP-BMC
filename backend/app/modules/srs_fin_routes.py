@@ -6,36 +6,44 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.decimal_utils import ZERO_MONEY, round_fx, round_money
 from app.core.deps import get_current_user
 from app.core.exceptions import bad_request, conflict, not_found
-from app.core.rbac import CurrentUserContext, enforce_permission
+from app.core.rbac import CurrentUserContext, enforce_permission, enforce_row_version
 from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
 from app.modules.accounting.models import (
     AccAccount,
     AccBankAccount,
+    AccFiscalPeriod,
     AccFxRevaluationRun,
+    AccJournalEntry,
+    AccJournalLine,
+    AccPeriodCloseRun,
     ArCollectionActivity,
     ArCustomerRefund,
     CashClosing,
 )
+from sqlalchemy import func
 from app.modules.admin.models import (
     SysImportError,
     SysImportJob,
     SysIntegrationEndpoint,
 )
 from app.modules.admin.service import next_document_number, write_audit_log
-from app.modules.approvals.models import AprDelegation, AprInstance, AprRule
-from app.modules.docs_notify.models import DmsTemplate
+from app.modules.approvals.models import AprDelegation, AprInstance, AprRule, AprWorkflow, AprWorkflowStep
+from app.modules.crm.models import CrmCustomer
+from app.modules.docs_notify.models import DmsDocument, DmsTemplate, NtfNotification
+from app.modules.expenses.models import ExpClaim
 from app.modules.fixed_assets.models import FamAsset, FamAssetMaintenance, FamAssetTransaction, FamDepreciationSchedule
 from app.modules.hr.models import HrEmployee, HrEmploymentContract, HrHoliday, HrLeaveBalance, HrPerformanceReview, HrPosition
-from app.modules.mdm.models import MdmProduct, MdmUom
+from app.modules.mdm.models import MdmBrand, MdmPriceList, MdmPriceListItem, MdmProduct, MdmUom, MdmUomConversion
 from app.modules.payroll.models import PayStatutoryConfig
+from app.modules.purchasing.models import PurSupplier
 from app.modules.sales.models import SalesInvoice
 
 fin_ext_router = APIRouter(tags=["SRS v1.0 Finance, Cash, Assets, HR & Admin Workflows"])
@@ -91,6 +99,87 @@ async def run_fx_revaluation(payload: FxRevalCreate, ctx: CurrentUserContext = D
     db.add(run)
     await db.commit()
     return {"id": str(run.id), "currency": run.currency, "closing_rate": str(closing), "gain_loss_base": str(gain_loss), "journal_entry_id": str(je_id) if je_id else None}
+
+
+class PeriodCloseReq(BaseModel):
+    period_id: uuid.UUID
+    close_pnl_to_retained_earnings: bool = False
+    notes: str = ""
+
+
+@fin_ext_router.get("/accounting/period-close")
+async def list_period_close_runs(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "accounting.view")
+    rows = (await db.execute(select(AccPeriodCloseRun).where(AccPeriodCloseRun.company_id == ctx.company_id).order_by(AccPeriodCloseRun.created_at.desc()))).scalars().all()
+    return [{"id": str(r.id), "period_id": str(r.period_id), "action": r.action, "closing_je_id": str(r.closing_je_id) if r.closing_je_id else None, "notes": r.notes} for r in rows]
+
+
+@fin_ext_router.post("/accounting/period-close", status_code=201)
+async def execute_period_close(payload: PeriodCloseReq, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS PR-28: Lock fiscal period and optionally roll P&L net income into 3200 Retained Earnings."""
+    enforce_permission(ctx, "org.period")
+    period = (await db.execute(select(AccFiscalPeriod).where(AccFiscalPeriod.id == payload.period_id, AccFiscalPeriod.company_id == ctx.company_id))).scalar_one_or_none()
+    if not period:
+        raise not_found("Fiscal Period", payload.period_id)
+    if period.status == "LOCKED":
+        raise conflict(f"Fiscal period {period.period_code} is already LOCKED")
+
+    closing_je_id = None
+    net_income = ZERO_MONEY
+    if payload.close_pnl_to_retained_earnings:
+        if period.status != "OPEN":
+            raise conflict("Period must be OPEN to post P&L closing entry before locking")
+        gl_rows = (
+            await db.execute(
+                select(
+                    AccAccount.code,
+                    AccAccount.account_type,
+                    func.coalesce(func.sum(AccJournalLine.debit_base), 0),
+                    func.coalesce(func.sum(AccJournalLine.credit_base), 0),
+                )
+                .join(AccJournalLine, AccJournalLine.account_id == AccAccount.id)
+                .join(AccJournalEntry, AccJournalEntry.id == AccJournalLine.journal_entry_id)
+                .where(
+                    AccJournalEntry.company_id == ctx.company_id,
+                    AccJournalEntry.period_id == period.id,
+                    AccJournalEntry.status == "POSTED",
+                    AccAccount.account_type.in_(["REVENUE", "COGS", "EXPENSE"]),
+                )
+                .group_by(AccAccount.code, AccAccount.account_type)
+            )
+        ).all()
+        je_lines: list[JournalLineInput] = []
+        for code, acct_type, dr_raw, cr_raw in gl_rows:
+            dr = round_money(Decimal(str(dr_raw)))
+            cr = round_money(Decimal(str(cr_raw)))
+            if acct_type == "REVENUE":
+                bal = round_money(cr - dr)
+                if bal > ZERO_MONEY:
+                    je_lines.append(JournalLineInput(account_code=code, debit_base=bal, description=f"Close {period.period_code}"))
+                elif bal < ZERO_MONEY:
+                    je_lines.append(JournalLineInput(account_code=code, credit_base=abs(bal), description=f"Close {period.period_code}"))
+                net_income = round_money(net_income + bal)
+            else:
+                bal = round_money(dr - cr)
+                if bal > ZERO_MONEY:
+                    je_lines.append(JournalLineInput(account_code=code, credit_base=bal, description=f"Close {period.period_code}"))
+                elif bal < ZERO_MONEY:
+                    je_lines.append(JournalLineInput(account_code=code, debit_base=abs(bal), description=f"Close {period.period_code}"))
+                net_income = round_money(net_income - bal)
+
+        if net_income > ZERO_MONEY:
+            je_lines.append(JournalLineInput(account_code="3200", credit_base=net_income, description=f"Retained Earnings {period.period_code}"))
+        elif net_income < ZERO_MONEY:
+            je_lines.append(JournalLineInput(account_code="3200", debit_base=abs(net_income), description=f"Retained Earnings {period.period_code}"))
+        if len(je_lines) >= 2:
+            je = await post_journal_entry(db, company_id=ctx.company_id, branch_id=ctx.active_branch_id, actor_id=ctx.user_id, posting_date=period.end_date, description=f"Period Close Rollover {period.period_code}", lines=je_lines, source_type="PERIOD_CLOSE", source_id=period.id)
+            closing_je_id = je.id
+
+    period.status = "LOCKED"
+    run = AccPeriodCloseRun(company_id=ctx.company_id, period_id=period.id, action="CLOSE", closing_je_id=closing_je_id, notes=payload.notes, created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(run)
+    await db.commit()
+    return {"id": str(run.id), "period_code": period.period_code, "status": period.status, "net_income_rolled_base": str(net_income), "closing_je_id": str(closing_je_id) if closing_je_id else None}
 
 
 # ---------------------------------------------------------------------------
@@ -534,3 +623,307 @@ async def wf_create_delegation(payload: DelegationCreate, ctx: CurrentUserContex
     db.add(d)
     await db.commit()
     return {"id": str(d.id), "status": "ACTIVE"}
+
+
+class RuleCreate(BaseModel):
+    document_type: str
+    step_order: int = 1
+    min_amount_base: Decimal = Decimal("0.0000")
+    approver_role_code: str
+
+
+class WorkflowStepInput(BaseModel):
+    step_order: int = 1
+    min_amount_base: Decimal = Decimal("0.0000")
+    approver_role_code: str
+
+
+class WorkflowCreate(BaseModel):
+    document_type: str
+    name: str
+    steps: list[WorkflowStepInput] = []
+
+
+@workflow_router.post("/rules", status_code=201)
+async def wf_create_rule(payload: RuleCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "approvals.manage")
+    r = AprRule(company_id=ctx.company_id, document_type=payload.document_type, step_order=payload.step_order, min_amount_base=round_money(payload.min_amount_base), approver_role_code=payload.approver_role_code, created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(r)
+    await db.commit()
+    return {"id": str(r.id), "document_type": r.document_type}
+
+
+@workflow_router.get("/workflows")
+async def wf_list_workflows(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "approvals.view")
+    rows = (await db.execute(select(AprWorkflow).where(AprWorkflow.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(w.id), "document_type": w.document_type, "name": w.name, "is_active": w.is_active} for w in rows]
+
+
+@workflow_router.post("/workflows", status_code=201)
+async def wf_create_workflow(payload: WorkflowCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "approvals.manage")
+    w = AprWorkflow(company_id=ctx.company_id, document_type=payload.document_type, name=payload.name, created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(w)
+    await db.flush()
+    for st in payload.steps:
+        db.add(AprWorkflowStep(company_id=ctx.company_id, workflow_id=w.id, step_order=st.step_order, min_amount_base=round_money(st.min_amount_base), approver_role_code=st.approver_role_code, created_by=ctx.user_id, updated_by=ctx.user_id))
+    await db.commit()
+    return {"id": str(w.id), "name": w.name, "steps_count": len(payload.steps)}
+
+
+class CustomerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name_en: Optional[str] = None
+    name_km: Optional[str] = None
+    phone: Optional[str] = None
+    credit_limit_base: Optional[Decimal] = None
+    credit_status: Optional[str] = None
+    row_version: Optional[int] = None
+
+
+class ProductPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name_en: Optional[str] = None
+    name_km: Optional[str] = None
+    sales_price: Optional[Decimal] = None
+    is_active: Optional[bool] = None
+    row_version: Optional[int] = None
+
+
+class SupplierPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name_en: Optional[str] = None
+    name_km: Optional[str] = None
+    phone: Optional[str] = None
+    payment_terms: Optional[str] = None
+    is_active: Optional[bool] = None
+    row_version: Optional[int] = None
+
+
+class EmployeePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    position_title: Optional[str] = None
+    base_salary_usd: Optional[Decimal] = None
+    tax_dependents: Optional[int] = None
+    is_active: Optional[bool] = None
+    row_version: Optional[int] = None
+
+
+async def _patch_scoped_entity(
+    db: AsyncSession,
+    ctx: CurrentUserContext,
+    model: type,
+    entity_id: uuid.UUID,
+    label: str,
+    perm: str,
+    payload: BaseModel,
+) -> dict:
+    enforce_permission(ctx, perm)
+    rec = (await db.execute(select(model).where(model.id == entity_id, model.company_id == ctx.company_id))).scalar_one_or_none()
+    if not rec:
+        raise not_found(label, entity_id)
+    enforce_row_version(rec, getattr(payload, "row_version", None), label)
+    updates = payload.model_dump(exclude_unset=True, exclude={"row_version"})
+    for field_name, val in updates.items():
+        setattr(rec, field_name, val)
+    rec.updated_by = ctx.user_id
+    rec.bump_row_version()
+    await db.commit()
+    return {"id": str(rec.id), "row_version": rec.row_version}
+
+
+@fin_ext_router.patch("/crm/customers/{customer_id}")
+async def patch_customer(customer_id: uuid.UUID, payload: CustomerPatch, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _patch_scoped_entity(db, ctx, CrmCustomer, customer_id, "Customer", "crm.update", payload)
+
+
+@fin_ext_router.patch("/mdm/products/{product_id}")
+async def patch_product(product_id: uuid.UUID, payload: ProductPatch, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _patch_scoped_entity(db, ctx, MdmProduct, product_id, "Product", "mdm.update", payload)
+
+
+@fin_ext_router.patch("/purchasing/suppliers/{supplier_id}")
+async def patch_supplier(supplier_id: uuid.UUID, payload: SupplierPatch, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _patch_scoped_entity(db, ctx, PurSupplier, supplier_id, "Supplier", "purchasing.update", payload)
+
+
+@fin_ext_router.patch("/hr/employees/{employee_id}")
+async def patch_employee(employee_id: uuid.UUID, payload: EmployeePatch, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _patch_scoped_entity(db, ctx, HrEmployee, employee_id, "Employee", "hr.update", payload)
+
+
+# ---------------------------------------------------------------------------
+# M04 MDM Extended (Brands, Price Lists, UoM Conversions)
+# ---------------------------------------------------------------------------
+class BrandCreate(BaseModel):
+    code: str
+    name_en: str
+    name_km: str = ""
+
+
+class PriceListItemInput(BaseModel):
+    product_id: uuid.UUID
+    unit_price: Decimal
+    min_qty: Decimal = Decimal("1.000000")
+
+
+class PriceListCreate(BaseModel):
+    name_en: str
+    name_km: str = ""
+    currency: str = "USD"
+    customer_tier: str = "STANDARD"
+    valid_from: date
+    items: list[PriceListItemInput] = []
+
+
+class UomConvCreate(BaseModel):
+    from_uom_id: uuid.UUID
+    to_uom_id: uuid.UUID
+    factor: Decimal
+
+
+@fin_ext_router.get("/mdm/brands")
+async def list_brands(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.view")
+    rows = (await db.execute(select(MdmBrand).where(MdmBrand.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(b.id), "code": b.code, "name_en": b.name_en, "name_km": b.name_km} for b in rows]
+
+
+@fin_ext_router.post("/mdm/brands", status_code=201)
+async def create_brand(payload: BrandCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.create")
+    b = MdmBrand(company_id=ctx.company_id, created_by=ctx.user_id, updated_by=ctx.user_id, **payload.model_dump())
+    db.add(b)
+    await db.commit()
+    return {"id": str(b.id), "code": b.code}
+
+
+@fin_ext_router.get("/mdm/price-lists")
+async def list_price_lists(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.view")
+    rows = (await db.execute(select(MdmPriceList).where(MdmPriceList.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(p.id), "name_en": p.name_en, "currency": p.currency, "customer_tier": p.customer_tier, "valid_from": p.valid_from.isoformat(), "is_active": p.is_active} for p in rows]
+
+
+@fin_ext_router.post("/mdm/price-lists", status_code=201)
+async def create_price_list(payload: PriceListCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.create")
+    pl = MdmPriceList(company_id=ctx.company_id, name_en=payload.name_en, name_km=payload.name_km, currency=payload.currency, customer_tier=payload.customer_tier, valid_from=payload.valid_from, created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(pl)
+    await db.flush()
+    for it in payload.items:
+        db.add(MdmPriceListItem(company_id=ctx.company_id, price_list_id=pl.id, product_id=it.product_id, min_qty=it.min_qty, unit_price=round_money(it.unit_price), created_by=ctx.user_id, updated_by=ctx.user_id))
+    await db.commit()
+    return {"id": str(pl.id), "name_en": pl.name_en, "items_count": len(payload.items)}
+
+
+@fin_ext_router.get("/mdm/uom-conversions")
+async def list_uom_conversions(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.view")
+    rows = (await db.execute(select(MdmUomConversion).where(MdmUomConversion.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(c.id), "from_uom_id": str(c.from_uom_id), "to_uom_id": str(c.to_uom_id), "factor": str(c.factor)} for c in rows]
+
+
+@fin_ext_router.post("/mdm/uom-conversions", status_code=201)
+async def create_uom_conversion(payload: UomConvCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "mdm.create")
+    if payload.factor <= Decimal("0"):
+        raise bad_request("Conversion factor must be positive")
+    c = MdmUomConversion(company_id=ctx.company_id, created_by=ctx.user_id, updated_by=ctx.user_id, **payload.model_dump())
+    db.add(c)
+    await db.commit()
+    return {"id": str(c.id), "factor": str(c.factor)}
+
+
+# ---------------------------------------------------------------------------
+# M20 Expenses Reimbursement Payment + M23 Notifications & Attachments
+# ---------------------------------------------------------------------------
+class NotificationCreate(BaseModel):
+    user_id: Optional[uuid.UUID] = None
+    channel: str = "IN_APP"
+    title: str
+    body: str
+
+
+class AttachmentCreate(BaseModel):
+    entity_type: str
+    entity_id: uuid.UUID
+    file_name: str
+    mime_type: str = "application/pdf"
+    size_bytes: int = 1024
+    object_key: Optional[str] = None
+
+
+@fin_ext_router.post("/expenses/claims/{claim_id}/pay")
+async def pay_expense_claim(claim_id: uuid.UUID, payment_date: Optional[date] = None, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """SRS M20: Reimburse POSTED expense claim (Dr 2130 Employee Payable / Cr 1120 Bank)."""
+    enforce_permission(ctx, "expenses.post")
+    claim = (await db.execute(select(ExpClaim).where(ExpClaim.id == claim_id, ExpClaim.company_id == ctx.company_id))).scalar_one_or_none()
+    if not claim:
+        raise not_found("Expense Claim", claim_id)
+    if claim.status != "POSTED":
+        raise conflict(f"Expense claim must be POSTED before payment (current: {claim.status})")
+    je = await post_journal_entry(
+        db,
+        company_id=ctx.company_id,
+        branch_id=claim.branch_id,
+        actor_id=ctx.user_id,
+        posting_date=payment_date or date.today(),
+        description=f"Expense Claim Reimbursement {claim.doc_no}",
+        lines=[JournalLineInput(account_code="2130", debit_base=claim.total_base), JournalLineInput(account_code="1120", credit_base=claim.total_base)],
+        source_type="EXPENSE_PAY",
+        source_id=claim.id,
+    )
+    claim.status = "PAID"
+    await db.commit()
+    return {"id": str(claim.id), "status": claim.status, "journal_entry_id": str(je.id)}
+
+
+@fin_ext_router.post("/notifications", status_code=201)
+async def create_notification(payload: NotificationCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    n = NtfNotification(company_id=ctx.company_id, user_id=payload.user_id or ctx.user_id, channel=payload.channel, title=payload.title, body=payload.body, sent_at=datetime.now(timezone.utc), created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(n)
+    await db.commit()
+    return {"id": str(n.id), "is_read": n.is_read}
+
+
+@fin_ext_router.post("/notifications/{notification_id}/read")
+async def mark_notification_read(notification_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    n = (await db.execute(select(NtfNotification).where(NtfNotification.id == notification_id, NtfNotification.company_id == ctx.company_id, NtfNotification.user_id == ctx.user_id))).scalar_one_or_none()
+    if not n:
+        raise not_found("Notification", notification_id)
+    n.is_read = True
+    await db.commit()
+    return {"id": str(n.id), "is_read": True}
+
+
+@fin_ext_router.post("/notifications/mark-all-read")
+async def mark_all_notifications_read(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(NtfNotification).where(NtfNotification.company_id == ctx.company_id, NtfNotification.user_id == ctx.user_id, NtfNotification.is_read.is_(False)))).scalars().all()
+    for n in rows:
+        n.is_read = True
+    await db.commit()
+    return {"marked_read": len(rows)}
+
+
+@fin_ext_router.get("/attachments")
+async def list_attachments(entity_type: Optional[str] = None, entity_id: Optional[uuid.UUID] = None, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "docs.view")
+    stmt = select(DmsDocument).where(DmsDocument.company_id == ctx.company_id)
+    if entity_type:
+        stmt = stmt.where(DmsDocument.entity_type == entity_type)
+    if entity_id:
+        stmt = stmt.where(DmsDocument.entity_id == entity_id)
+    rows = (await db.execute(stmt.order_by(DmsDocument.created_at.desc()))).scalars().all()
+    return [{"id": str(d.id), "entity_type": d.entity_type, "entity_id": str(d.entity_id), "file_name": d.file_name, "mime_type": d.mime_type, "size_bytes": d.size_bytes, "object_key": d.object_key} for d in rows]
+
+
+@fin_ext_router.post("/attachments", status_code=201)
+async def create_attachment(payload: AttachmentCreate, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "docs.create")
+    obj_key = payload.object_key or f"{ctx.company_id}/{payload.entity_type}/{payload.entity_id}/{payload.file_name}"
+    doc = DmsDocument(company_id=ctx.company_id, entity_type=payload.entity_type, entity_id=payload.entity_id, file_name=payload.file_name, mime_type=payload.mime_type, size_bytes=payload.size_bytes, object_key=obj_key, created_by=ctx.user_id, updated_by=ctx.user_id)
+    db.add(doc)
+    await db.commit()
+    return {"id": str(doc.id), "object_key": doc.object_key}

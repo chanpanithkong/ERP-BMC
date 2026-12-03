@@ -54,6 +54,16 @@ export default function PosTerminalPage() {
     queryFn: () => apiFetch<Array<{ id: string; code: string; name: string }>>('/pos/terminals'),
   });
 
+  const { data: shifts } = useQuery({
+    queryKey: ['pos-shifts'],
+    queryFn: () => apiFetch<Array<{ id: string; shift_no: string; expected_cash_usd: string; status: string }>>('/pos/shifts'),
+  });
+
+  const { data: posOrders } = useQuery({
+    queryKey: ['pos-orders-list'],
+    queryFn: () => apiFetch<Array<{ id: string; doc_no: string; total_usd: string; paid_khqr_usd: string; status: string }>>('/pos/orders'),
+  });
+
   useEffect(() => {
     if (terminals && terminals[0] && !terminalId) {
       setTerminalId(terminals[0].id);
@@ -294,6 +304,36 @@ export default function PosTerminalPage() {
               <Button type="button" onClick={checkout} className="h-10 w-full">
                 {t('completeSale')}
               </Button>
+            </div>
+          </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="p-4 space-y-2">
+            <h2 className="text-sm font-semibold">POS Shifts ({shifts?.length || 0})</h2>
+            <div className="space-y-1.5 text-xs">
+              {shifts?.slice(0, 8).map((s) => (
+                <div key={s.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                  <span className="font-mono font-medium">{s.shift_no}</span>
+                  <span>Expected: ${Number(s.expected_cash_usd).toFixed(2)}</span>
+                  <Badge tone={s.status === 'OPEN' ? 'success' : 'default'}>{s.status}</Badge>
+                </div>
+              ))}
+              {!shifts?.length && <p className="text-muted-foreground">No shifts opened yet.</p>}
+            </div>
+          </Card>
+
+          <Card className="p-4 space-y-2">
+            <h2 className="text-sm font-semibold">Recent POS Orders ({posOrders?.length || 0})</h2>
+            <div className="space-y-1.5 text-xs">
+              {posOrders?.slice(0, 8).map((o) => (
+                <div key={o.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                  <span className="font-mono font-medium">{o.doc_no}</span>
+                  <span>${Number(o.total_usd).toFixed(2)} (KHQR: ${Number(o.paid_khqr_usd).toFixed(2)})</span>
+                  <Badge tone="success">{o.status}</Badge>
+                </div>
+              ))}
+              {!posOrders?.length && <p className="text-muted-foreground">No synced POS receipts yet.</p>}
             </div>
           </Card>
         </div>

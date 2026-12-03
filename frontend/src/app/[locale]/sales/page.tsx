@@ -44,9 +44,38 @@ export default function SalesPage() {
 
   const { data: invoices } = useQuery({ queryKey: ['sales-invoices'], queryFn: () => apiFetch<InvoiceRow[]>('/sales/invoices') });
   const { data: orders } = useQuery({ queryKey: ['sales-orders'], queryFn: () => apiFetch<OrderRow[]>('/sales/orders') });
+  const { data: returns } = useQuery({ queryKey: ['sales-returns'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; return_date: string; reason: string; total_refund_txn: string; status: string }>>('/sales/returns') });
   const { data: customers } = useQuery({ queryKey: ['crm-customers'], queryFn: () => apiFetch<{ items: Array<{ id: string; name_en: string; name_km: string }> }>('/crm/customers?limit=50') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
   const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string; sales_price: string }> }>('/mdm/products?limit=50') });
+
+  const createReturn = useMutation({
+    mutationFn: () =>
+      apiFetch('/sales/returns', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: customerId || customers?.items[0]?.id,
+          warehouse_id: warehouseId || warehouses?.[0]?.id,
+          return_date: new Date().toISOString().slice(0, 10),
+          reason: 'Customer Return',
+          lines: [{ product_id: productId || products?.items[0]?.id, qty_returned: qty, unit_price_txn: unitPrice }],
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['sales-returns'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const postReturn = useMutation({
+    mutationFn: (id: string) => apiFetch(`/sales/returns/${id}/post`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['sales-returns'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
 
   const createSo = useMutation({
     mutationFn: () =>
@@ -193,6 +222,31 @@ export default function SalesPage() {
           <h2 className="text-sm font-semibold">{t('invoicesTitle')}</h2>
           <DataTable columns={invColumns} data={invoices || []} />
         </div>
+
+        <Card className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Sales Returns (PR-03 Stock + GL Reversal)</h2>
+            <Button size="sm" variant="outline" onClick={() => createReturn.mutate()} disabled={!customers?.items?.length || !products?.items?.length}>+ Create Return</Button>
+          </div>
+          <DataTable
+            columns={[
+              { accessorKey: 'doc_no', header: 'Return No' },
+              { accessorKey: 'return_date', header: tCommon('date') },
+              { accessorKey: 'reason', header: 'Reason' },
+              { accessorKey: 'total_refund_txn', header: tCommon('total') },
+              { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+              {
+                id: 'act',
+                header: tCommon('actions'),
+                cell: ({ row }) =>
+                  row.original.status === 'DRAFT' ? (
+                    <Button size="sm" variant="success" onClick={() => postReturn.mutate(row.original.id)}>Post Return</Button>
+                  ) : null,
+              },
+            ]}
+            data={returns || []}
+          />
+        </Card>
       </div>
     </ErpShell>
   );

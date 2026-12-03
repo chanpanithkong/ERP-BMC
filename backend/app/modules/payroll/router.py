@@ -14,6 +14,7 @@ from app.core.exceptions import bad_request, not_found
 from app.core.rbac import CurrentUserContext, enforce_permission, enforce_sod, mask_confidential_fields
 from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
+from app.modules.accounting.models import AccTaxLedgerEntry
 from app.modules.admin.service import next_document_number
 from app.modules.hr.models import HrEmployee, HrLeaveRequest
 from app.modules.payroll.engine import compute_cambodia_payroll_line
@@ -326,5 +327,19 @@ async def approve_and_post_payroll(
     run.approved_by = ctx.user_id
     run.journal_entry_id = je.id
     run.status = "POSTED"
+    if run.total_tos_base > ZERO_MONEY:
+        db.add(
+            AccTaxLedgerEntry(
+                company_id=ctx.company_id,
+                tax_type="TOS",
+                source_doc_type="PAYROLL_RUN",
+                source_doc_id=run.id,
+                posting_date=posting_date or date.today(),
+                taxable_base=run.total_gross_base,
+                tax_amount_base=run.total_tos_base,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
     await db.commit()
     return {"id": str(run.id), "run_code": run.run_code, "status": "POSTED", "journal_entry_id": str(je.id)}

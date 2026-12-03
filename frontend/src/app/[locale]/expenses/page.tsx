@@ -75,6 +75,15 @@ export default function ExpensesPage() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  const payClaim = useMutation({
+    mutationFn: (id: string) => apiFetch(`/expenses/claims/${id}/pay`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['exp-claims'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
   const budgetCols: ColumnDef<BudgetRow>[] = [
     { accessorKey: 'name', header: t('budgetName') },
     { accessorKey: 'fiscal_year', header: t('year') },
@@ -96,6 +105,10 @@ export default function ExpensesPage() {
         row.original.status === 'PENDING_APPROVAL' ? (
           <Button size="sm" variant="success" onClick={() => approveClaim.mutate(row.original.id)}>
             {t('approvePost')}
+          </Button>
+        ) : row.original.status === 'POSTED' ? (
+          <Button size="sm" variant="secondary" onClick={() => payClaim.mutate(row.original.id)}>
+            Pay Claim
           </Button>
         ) : null,
     },

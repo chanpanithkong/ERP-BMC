@@ -38,10 +38,13 @@ export default function AccountingPage() {
   const [crAcct, setCrAcct] = useState('1120');
   const [amount, setAmount] = useState('100.0000');
   const [desc, setDesc] = useState('');
+  const [closingRate, setClosingRate] = useState('0.00024500');
+  const [fxMsg, setFxMsg] = useState('');
   const [err, setErr] = useState('');
 
   const { data: coa } = useQuery({ queryKey: ['acc-coa'], queryFn: () => apiFetch<CoaRow[]>('/accounting/accounts') });
   const { data: journals } = useQuery({ queryKey: ['acc-je'], queryFn: () => apiFetch<JeRow[]>('/accounting/journals') });
+  const { data: periods } = useQuery({ queryKey: ['org-periods-acc'], queryFn: () => apiFetch<Array<{ id: string; period_code: string; status: string }>>('/org/periods') });
   const { data: postingRules } = useQuery({
     queryKey: ['acc-rules'],
     queryFn: () => apiFetch<Array<{ code: string; event: string; dr: string; cr: string }>>('/accounting/posting-rules'),
@@ -49,6 +52,35 @@ export default function AccountingPage() {
   const { data: tb } = useQuery({
     queryKey: ['acc-tb'],
     queryFn: () => apiFetch<{ total_debit: string; total_credit: string; balanced: boolean }>('/accounting/statements/trial-balance'),
+  });
+
+  const runFxReval = useMutation({
+    mutationFn: () =>
+      apiFetch<{ currency: string; gain_loss_base: string }>('/accounting/fx-revaluation', {
+        method: 'POST',
+        body: JSON.stringify({ reval_date: new Date().toISOString().slice(0, 10), currency: 'KHR', closing_rate: closingRate }),
+      }),
+    onSuccess: (d) => {
+      setErr('');
+      setFxMsg(`FX Revaluation ${d.currency} posted (Gain/Loss: $${d.gain_loss_base})`);
+      qc.invalidateQueries({ queryKey: ['acc-je'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const closePeriod = useMutation({
+    mutationFn: (periodId: string) =>
+      apiFetch<{ period_code: string; net_income_rolled_base: string }>('/accounting/period-close', {
+        method: 'POST',
+        body: JSON.stringify({ period_id: periodId, close_pnl_to_retained_earnings: true }),
+      }),
+    onSuccess: (d) => {
+      setErr('');
+      setFxMsg(`Period ${d.period_code} LOCKED (Rolled Net Income: $${d.net_income_rolled_base})`);
+      qc.invalidateQueries({ queryKey: ['org-periods-acc'] });
+      qc.invalidateQueries({ queryKey: ['acc-je'] });
+    },
+    onError: (e: Error) => setErr(e.message),
   });
 
   const postJe = useMutation({
@@ -112,6 +144,24 @@ export default function AccountingPage() {
         />
 
         {err && <Alert tone="danger">{err}</Alert>}
+        {fxMsg && <Alert tone="success">{fxMsg}</Alert>}
+
+        <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold">KHR Closing FX Rate:</span>
+            <Input value={closingRate} onChange={(e) => setClosingRate(e.target.value)} className="w-36 font-mono text-xs" />
+            <Button size="sm" variant="outline" onClick={() => runFxReval.mutate()}>Run FX Revaluation (PR-28)</Button>
+          </div>
+          {periods?.find((p) => p.status === 'OPEN') && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => closePeriod.mutate(periods.find((p) => p.status === 'OPEN')!.id)}
+            >
+              Lock & Close {periods.find((p) => p.status === 'OPEN')!.period_code} → Retained Earnings
+            </Button>
+          )}
+        </Card>
 
         <Card className="p-4">
           <form

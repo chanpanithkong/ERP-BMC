@@ -288,3 +288,39 @@ async def close_shift(
     shift.status = "VARIANCE_REVIEW" if abs(shift.variance_usd) > Decimal("5.0000") else "CLOSED"
     await db.commit()
     return {"id": str(shift.id), "status": shift.status, "variance_usd": str(shift.variance_usd)}
+
+
+@router.get("/shifts")
+async def list_shifts(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.view")
+    rows = (await db.execute(select(PosShift).where(PosShift.company_id == ctx.company_id).order_by(PosShift.opened_at.desc()).limit(100))).scalars().all()
+    return [
+        {
+            "id": str(s.id),
+            "shift_no": s.shift_no,
+            "opened_at": s.opened_at.isoformat(),
+            "expected_cash_usd": str(s.expected_cash_usd),
+            "counted_cash_usd": str(s.counted_cash_usd or ZERO_MONEY),
+            "variance_usd": str(s.variance_usd or ZERO_MONEY),
+            "status": s.status,
+        }
+        for s in rows
+    ]
+
+
+@router.get("/orders")
+async def list_pos_orders(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.view")
+    rows = (await db.execute(select(PosOrder).where(PosOrder.company_id == ctx.company_id).order_by(PosOrder.created_at.desc()).limit(200))).scalars().all()
+    return [
+        {
+            "id": str(o.id),
+            "doc_no": o.doc_no,
+            "total_usd": str(o.total_usd),
+            "total_khr": str(o.total_khr),
+            "paid_khqr_usd": str(o.paid_khqr_usd),
+            "status": o.status,
+            "created_at": o.created_at.isoformat(),
+        }
+        for o in rows
+    ]

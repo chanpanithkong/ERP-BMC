@@ -42,9 +42,36 @@ export default function PurchasingPage() {
 
   const { data: pos } = useQuery({ queryKey: ['pur-orders'], queryFn: () => apiFetch<PoRow[]>('/purchasing/orders') });
   const { data: bills } = useQuery({ queryKey: ['pur-bills'], queryFn: () => apiFetch<BillRow[]>('/purchasing/bills') });
+  const { data: rfqs } = useQuery({ queryKey: ['pur-rfqs'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; issue_date: string; status: string }>>('/purchasing/rfqs') });
+  const { data: lcvs } = useQuery({ queryKey: ['pur-lcvs'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; allocation_method: string; total_landed_cost_base: string; status: string }>>('/purchasing/landed-costs') });
   const { data: suppliers } = useQuery({ queryKey: ['pur-suppliers'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/purchasing/suppliers') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
   const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
+
+  const createRfq = useMutation({
+    mutationFn: () =>
+      apiFetch('/purchasing/rfqs', {
+        method: 'POST',
+        body: JSON.stringify({
+          issue_date: new Date().toISOString().slice(0, 10),
+          lines: [{ product_id: productId || products?.items[0]?.id, qty_requested: qty }],
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['pur-rfqs'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const postLcv = useMutation({
+    mutationFn: (id: string) => apiFetch(`/purchasing/landed-costs/${id}/post`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['pur-lcvs'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
 
   const createPo = useMutation({
     mutationFn: () =>
@@ -150,6 +177,44 @@ export default function PurchasingPage() {
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('billsTitle')}</h2>
           <DataTable columns={billColumns} data={bills || []} />
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Requests for Quotation (RFQs)</h2>
+              <Button size="sm" variant="outline" onClick={() => createRfq.mutate()} disabled={!products?.items?.length}>+ New RFQ</Button>
+            </div>
+            <DataTable
+              columns={[
+                { accessorKey: 'doc_no', header: 'RFQ No' },
+                { accessorKey: 'issue_date', header: tCommon('date') },
+                { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+              ]}
+              data={rfqs || []}
+            />
+          </Card>
+
+          <Card className="p-4 space-y-3">
+            <h2 className="text-sm font-semibold">Landed Cost Vouchers (PR-17)</h2>
+            <DataTable
+              columns={[
+                { accessorKey: 'doc_no', header: 'LCV No' },
+                { accessorKey: 'allocation_method', header: 'Method' },
+                { accessorKey: 'total_landed_cost_base', header: 'Cost ($)' },
+                { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+                {
+                  id: 'act',
+                  header: tCommon('actions'),
+                  cell: ({ row }) =>
+                    row.original.status === 'DRAFT' ? (
+                      <Button size="sm" variant="outline" onClick={() => postLcv.mutate(row.original.id)}>Post</Button>
+                    ) : null,
+                },
+              ]}
+              data={lcvs || []}
+            />
+          </Card>
         </div>
       </div>
     </ErpShell>
