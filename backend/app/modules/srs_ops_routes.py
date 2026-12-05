@@ -480,7 +480,7 @@ async def create_pur_return(payload: PurReturnCreate, ctx: CurrentUserContext = 
     enforce_permission(ctx, "purchasing.create")
     doc_no = await next_document_number(db, ctx.company_id, "PRET", prefix="PRET", year=payload.return_date.year)
     total = sum((round_money(ln.qty_returned * ln.unit_cost_base) for ln in payload.lines), ZERO_MONEY)
-    pr = PurReturn(company_id=ctx.company_id, supplier_id=payload.supplier_id, return_date=payload.return_date, total_amount_base=total, status="DRAFT", created_by=ctx.user_id, updated_by=ctx.user_id)
+    pr = PurReturn(company_id=ctx.company_id, doc_no=doc_no, supplier_id=payload.supplier_id, return_date=payload.return_date, total_amount_base=total, status="DRAFT", created_by=ctx.user_id, updated_by=ctx.user_id)
     db.add(pr)
     await db.flush()
     for ln in payload.lines:

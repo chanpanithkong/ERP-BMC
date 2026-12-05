@@ -40,8 +40,39 @@ export default function CashPage() {
   const [fromBankId, setFromBankId] = useState('');
   const [toBankId, setToBankId] = useState('');
   const [transferAmt, setTransferAmt] = useState('100.0000');
+  const [reconBankId, setReconBankId] = useState('');
+  const [stmtBal, setStmtBal] = useState('1000.0000');
+  const [lastReconId, setLastReconId] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  const reconcileBank = useMutation({
+    mutationFn: () =>
+      apiFetch<{ id: string; book_balance: string; statement_ending_balance: string }>('/accounting/bank-reconciliations', {
+        method: 'POST',
+        body: JSON.stringify({
+          bank_account_id: reconBankId || accounts?.[0]?.id,
+          statement_date: new Date().toISOString().slice(0, 10),
+          statement_ending_balance: stmtBal,
+        }),
+      }),
+    onSuccess: (d) => {
+      setErr('');
+      setLastReconId(d.id);
+      setMsg(`Draft bank reconciliation saved (Book $${d.book_balance} vs Stmt $${d.statement_ending_balance}).`);
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const finalizeRecon = useMutation({
+    mutationFn: (id: string) => apiFetch(`/accounting/bank-reconciliations/${id}/finalize`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      setLastReconId('');
+      setMsg('Bank reconciliation FINALIZED.');
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
 
   const createClosing = useMutation({
     mutationFn: () =>
@@ -140,6 +171,24 @@ export default function CashPage() {
             <CardContent><DataTable data={closings || []} columns={closeCols} searchPlaceholder="Search closings..." /></CardContent>
           </Card>
         </div>
+
+        <Card className="p-4 space-y-3">
+          <h3 className="text-sm font-semibold">Bank Statement Reconciliation (M16)</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect value={reconBankId || accounts?.[0]?.id || ''} onChange={(e) => setReconBankId(e.target.value)} className="w-56">
+              {accounts?.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name_en}</option>)}
+            </NativeSelect>
+            <Input value={stmtBal} onChange={(e) => setStmtBal(e.target.value)} placeholder="Statement Ending Balance ($)" className="w-48" />
+            <Button variant="secondary" onClick={() => reconcileBank.mutate()} disabled={!accounts?.length || reconcileBank.isPending}>
+              Reconcile Statement
+            </Button>
+            {lastReconId && (
+              <Button variant="success" onClick={() => finalizeRecon.mutate(lastReconId)} disabled={finalizeRecon.isPending}>
+                Finalize Draft Recon
+              </Button>
+            )}
+          </div>
+        </Card>
       </div>
     </ErpShell>
   );

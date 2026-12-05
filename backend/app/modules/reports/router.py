@@ -76,6 +76,79 @@ async def list_reports(ctx: CurrentUserContext = Depends(get_current_user)):
     return STANDARD_REPORTS
 
 
+@router.get("/catalog")
+async def reports_catalog(ctx: CurrentUserContext = Depends(get_current_user)):
+    enforce_permission(ctx, "rpt.catalog:V")
+    return STANDARD_REPORTS
+
+
+@router.get("/runs")
+async def list_report_runs(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "reports.view")
+    from app.modules.docs_notify.models import RptRun
+    rows = (await db.execute(select(RptRun).where(RptRun.company_id == ctx.company_id).order_by(RptRun.created_at.desc()).limit(100))).scalars().all()
+    return [
+        {"id": str(r.id), "report_code": r.report_code, "output_format": r.output_format, "row_count": r.row_count, "created_at": r.created_at.isoformat()}
+        for r in rows
+    ]
+
+
+@router.post("/runs", status_code=201)
+async def create_report_run(
+    report_code: str = Query(default="RPT-001"),
+    output_format: str = Query(default="JSON"),
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "reports.export")
+    from app.modules.docs_notify.models import RptRun
+    headers, rows = await _fetch_report_rows(report_code, ctx, db)
+    run = RptRun(
+        company_id=ctx.company_id,
+        report_code=report_code,
+        output_format=output_format.upper(),
+        row_count=len(rows),
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(run)
+    await db.commit()
+    return {"id": str(run.id), "report_code": run.report_code, "output_format": run.output_format, "row_count": run.row_count, "headers": headers}
+
+
+@router.get("/runs/{run_id}")
+async def get_report_run(run_id: str, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "reports.view")
+    import uuid as _uuid
+    from app.modules.docs_notify.models import RptRun
+    run = (await db.execute(select(RptRun).where(RptRun.id == _uuid.UUID(run_id), RptRun.company_id == ctx.company_id))).scalar_one_or_none()
+    if not run:
+        raise not_found("ReportRun", run_id)
+    return {"id": str(run.id), "report_code": run.report_code, "output_format": run.output_format, "row_count": run.row_count}
+
+
+@router.get("/runs/{run_id}/download")
+async def download_report_run(run_id: str, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "reports.export")
+    import uuid as _uuid
+    from app.modules.docs_notify.models import RptRun
+    run = (await db.execute(select(RptRun).where(RptRun.id == _uuid.UUID(run_id), RptRun.company_id == ctx.company_id))).scalar_one_or_none()
+    if not run:
+        raise not_found("ReportRun", run_id)
+    fmt = run.output_format.lower()
+    if fmt not in ("json", "csv", "xlsx", "pdf"):
+        fmt = "csv"
+    return await export_report(report_id=run.report_code, fmt=fmt, ctx=ctx, db=db)
+
+
+@router.get("/saved")
+async def list_saved_reports(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "reports.view")
+    from app.modules.docs_notify.models import RptDefinition
+    rows = (await db.execute(select(RptDefinition).where(RptDefinition.company_id == ctx.company_id))).scalars().all()
+    return [{"id": str(r.id), "report_code": r.report_code, "category": r.category, "name_en": r.name_en, "name_km": r.name_km} for r in rows]
+
+
 async def _fetch_report_rows(report_id: str, ctx: CurrentUserContext, db: AsyncSession) -> tuple[list[str], list[list[Any]]]:
     if report_id == "RPT-001":
         pl = await profit_and_loss(ctx=ctx, db=db)
@@ -88,6 +161,25 @@ async def _fetch_report_rows(report_id: str, ctx: CurrentUserContext, db: AsyncS
             ["Net Profit", pl.get("net_profit", "0")],
             ["Total Assets", bs.get("assets", "0")],
             ["Total Liabilities", bs.get("liabilities", "0")],
+        ]
+
+    if report_id == "RPT-002":
+        rows = (
+            await db.execute(
+                select(
+                    SalesInvoice.status,
+                    SalesInvoice.currency,
+                    func.count(SalesInvoice.id),
+                    func.coalesce(func.sum(SalesInvoice.subtotal_txn * SalesInvoice.fx_rate_to_base), 0),
+                    func.coalesce(func.sum(SalesInvoice.tax_amount_txn * SalesInvoice.fx_rate_to_base), 0),
+                    func.coalesce(func.sum(SalesInvoice.total_amount_base), 0),
+                )
+                .where(SalesInvoice.company_id == ctx.company_id)
+                .group_by(SalesInvoice.status, SalesInvoice.currency)
+            )
+        ).all()
+        return ["Status", "Currency", "Invoices", "Subtotal ($)", "Tax ($)", "Grand Total ($)"], [
+            [r[0], r[1], str(r[2]), str(round_money(Decimal(str(r[3])))), str(round_money(Decimal(str(r[4])))), str(round_money(Decimal(str(r[5]))))] for r in rows
         ]
 
     if report_id == "RPT-003":
@@ -111,6 +203,38 @@ async def _fetch_report_rows(report_id: str, ctx: CurrentUserContext, db: AsyncS
             )
         ).all()
         return ["Code", "Customer", "Invoices", "Total Base ($)"], [[r[0], r[1], str(r[2]), str(r[3] or 0)] for r in rows]
+
+    if report_id == "RPT-005":
+        rows = (
+            await db.execute(
+                select(OrgBranch.code, OrgBranch.name_en, func.count(SalesInvoice.id), func.coalesce(func.sum(SalesInvoice.total_amount_base), 0))
+                .join(SalesInvoice, SalesInvoice.branch_id == OrgBranch.id, isouter=True)
+                .where(OrgBranch.company_id == ctx.company_id)
+                .group_by(OrgBranch.code, OrgBranch.name_en)
+            )
+        ).all()
+        return ["Branch Code", "Branch Name", "Invoices", "Sales Base ($)"], [
+            [r[0], r[1], str(r[2]), str(round_money(Decimal(str(r[3]))))] for r in rows
+        ]
+
+    if report_id == "RPT-006":
+        rows = (
+            await db.execute(
+                select(
+                    MdmProduct.sku,
+                    MdmProduct.name_en,
+                    func.coalesce(func.sum(SalesInvoiceLine.qty), 0),
+                    func.coalesce(func.sum(SalesInvoiceLine.line_total_txn), 0),
+                    func.coalesce(func.sum(SalesInvoiceLine.qty * MdmProduct.standard_cost), 0),
+                )
+                .join(SalesInvoiceLine, SalesInvoiceLine.product_id == MdmProduct.id)
+                .where(MdmProduct.company_id == ctx.company_id)
+                .group_by(MdmProduct.sku, MdmProduct.name_en)
+            )
+        ).all()
+        return ["SKU", "Product", "Qty", "Revenue ($)", "Est. Cost ($)", "Gross Margin ($)"], [
+            [r[0], r[1], str(r[2]), str(round_money(Decimal(str(r[3])))), str(round_money(Decimal(str(r[4])))), str(round_money(Decimal(str(r[3])) - Decimal(str(r[4]))))] for r in rows
+        ]
 
     if report_id in ("RPT-007", "RPT-008"):
         rows = (

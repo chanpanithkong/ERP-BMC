@@ -1,1 +1,5 @@
-export { default } from '../../enterprise/page';
+import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+
+export default function Page() {
+  return <SrsResourceWorkspace route='/manufacturing/boms' />;
+}

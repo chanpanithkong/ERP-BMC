@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface BudgetRow {
@@ -36,10 +36,33 @@ export default function ExpensesPage() {
   const [category, setCategory] = useState('Office Supplies');
   const [amount, setAmount] = useState('50.0000');
   const [accountId, setAccountId] = useState('');
+  const [attClaimId, setAttClaimId] = useState('');
+  const [attFileName, setAttFileName] = useState('receipt.pdf');
   const [err, setErr] = useState('');
 
   const { data: budgets } = useQuery({ queryKey: ['exp-budgets'], queryFn: () => apiFetch<BudgetRow[]>('/expenses/budgets') });
   const { data: claims } = useQuery({ queryKey: ['exp-claims'], queryFn: () => apiFetch<ClaimRow[]>('/expenses/claims') });
+  const { data: attachments } = useQuery({
+    queryKey: ['exp-attachments'],
+    queryFn: () => apiFetch<Array<{ id: string; entity_id: string; file_name: string; mime_type: string; object_key: string }>>('/attachments?entity_type=EXPENSE_CLAIM'),
+  });
+
+  const addAttachment = useMutation({
+    mutationFn: () =>
+      apiFetch('/attachments', {
+        method: 'POST',
+        body: JSON.stringify({
+          entity_type: 'EXPENSE_CLAIM',
+          entity_id: attClaimId || claims?.[0]?.id,
+          file_name: attFileName,
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['exp-attachments'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
   const { data: accounts } = useQuery({
     queryKey: ['acc-coa-exp'],
     queryFn: () => apiFetch<Array<{ id: string; code: string; name_en: string; name_km: string; account_type: string }>>('/accounting/accounts'),
@@ -150,6 +173,33 @@ export default function ExpensesPage() {
           <h2 className="text-sm font-semibold">{t('budgetsTitle')}</h2>
           <DataTable columns={budgetCols} data={budgets || []} />
         </div>
+
+        <Card>
+          <CardHeader><CardTitle>Supporting Receipt Attachments ({attachments?.length || 0})</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                addAttachment.mutate();
+              }}
+              className="grid gap-2 sm:grid-cols-3"
+            >
+              <NativeSelect value={attClaimId || claims?.[0]?.id || ''} onChange={(e) => setAttClaimId(e.target.value)}>
+                {(claims || []).map((c) => <option key={c.id} value={c.id}>{c.doc_no} — {c.category}</option>)}
+              </NativeSelect>
+              <Input value={attFileName} onChange={(e) => setAttFileName(e.target.value)} placeholder="Receipt File Name" required />
+              <Button type="submit" size="sm" disabled={!claims?.length || addAttachment.isPending}>+ Attach Receipt</Button>
+            </form>
+            <div className="grid gap-2 sm:grid-cols-3 text-xs">
+              {(attachments || []).slice(0, 9).map((a) => (
+                <div key={a.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                  <span className="truncate font-mono">{a.file_name}</span>
+                  <Badge tone="info">{a.mime_type}</Badge>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </ErpShell>
   );

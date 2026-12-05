@@ -3,6 +3,7 @@ from typing import Any, Iterable, Optional
 from uuid import UUID
 
 from app.core.exceptions import forbidden, not_found, stale_version
+from app.core.srs_permissions import SRS_PERMISSION_CODES
 
 # SRS v1.0 Section 16: Action codes V, C, U, D, A, J, P, R, X, E, M
 SRS_ACTION_ALIASES: dict[str, str] = {
@@ -19,6 +20,37 @@ SRS_ACTION_ALIASES: dict[str, str] = {
     "M": "manage",
 }
 ACTION_TO_SRS_LETTER: dict[str, str] = {v: k for k, v in SRS_ACTION_ALIASES.items()}
+
+SRS_MODULE_ALIASES: dict[str, tuple[str, ...]] = {
+    "dsh": ("dashboard", "dsh"),
+    "iam": ("auth", "iam"),
+    "org": ("org",),
+    "mdm": ("mdm", "master"),
+    "crm": ("crm",),
+    "sal": ("sales", "sal"),
+    "pur": ("purchasing", "pur"),
+    "pos": ("pos",),
+    "inv": ("inventory", "inv"),
+    "wms": ("wms", "warehouse"),
+    "mfg": ("mfg", "manufacturing"),
+    "prj": ("projects", "prj"),
+    "gl": ("accounting", "gl"),
+    "ar": ("receivables", "ar"),
+    "ap": ("payables", "ap"),
+    "csh": ("cash", "banking", "csh"),
+    "hr": ("hr",),
+    "pay": ("payroll", "pay"),
+    "fa": ("fixed_assets", "assets", "fa"),
+    "exp": ("expenses", "exp"),
+    "wf": ("approvals", "workflow", "wf"),
+    "rpt": ("reports", "rpt"),
+    "ntf": ("docs", "ntf", "notifications"),
+    "adm": ("system", "platform", "adm"),
+}
+
+INTERNAL_TO_SRS_MODULE: dict[str, str] = {
+    alias: srs_mod for srs_mod, aliases in SRS_MODULE_ALIASES.items() for alias in aliases
+}
 
 # 22 Enterprise Roles short-code aliases (Section 16.1)
 ROLE_SHORT_CODES: dict[str, str] = {
@@ -317,7 +349,9 @@ def expand_role_permissions(roles: Iterable[str]) -> tuple[set[str], set[str]]:
         if spec:
             perms |= spec["permissions"]
             conf |= spec["confidential"]
-    return perms, conf
+    # Expand matching SRS 616/617 <mod>.<res>:<letter> permission codes
+    expanded_srs = {code for code in SRS_PERMISSION_CODES if has_permission(perms, code)}
+    return perms | expanded_srs, conf
 
 
 def role_requires_mfa(roles: Iterable[str], perms: set[str]) -> bool:
@@ -325,7 +359,7 @@ def role_requires_mfa(roles: Iterable[str], perms: set[str]) -> bool:
     for r in roles:
         if normalize_role_code(r) in MANDATORY_MFA_ROLES:
             return True
-    fin_prefixes = ("accounting", "ar", "ap", "receivables", "payables", "banking", "cash", "payroll", "fixed_assets", "assets")
+    fin_prefixes = ("accounting", "ar", "ap", "receivables", "payables", "banking", "cash", "payroll", "fixed_assets", "assets", "gl", "pay", "csh", "fa")
     for p in perms:
         mod = p.split(".")[0]
         if mod in fin_prefixes and (p.endswith(".post") or p.endswith(".approve") or p.endswith(".*") or p.endswith(":P") or p.endswith(":A")):
@@ -334,7 +368,7 @@ def role_requires_mfa(roles: Iterable[str], perms: set[str]) -> bool:
 
 
 def _normalize_perm_candidates(required: str) -> list[str]:
-    """Accept both 'sales.view' and SRS 'sales.order:V' syntax transparently."""
+    """Accept both 'sales.view' and SRS 'sal.orders:V' syntax transparently."""
     candidates = [required]
     if ":" in required:
         left, letter = required.split(":", 1)
@@ -343,12 +377,21 @@ def _normalize_perm_candidates(required: str) -> list[str]:
         candidates.append(f"{left}.{action}")
         candidates.append(f"{mod}.{action}")
         candidates.append(f"{mod}.*")
+        for alias_mod in SRS_MODULE_ALIASES.get(mod, ()):
+            candidates.append(f"{alias_mod}.{action}")
+            candidates.append(f"{alias_mod}.*")
+            if action in ("reverse", "execute", "manage") and mod not in ("iam", "adm"):
+                candidates.append(f"{alias_mod}.post")
     elif "." in required:
         mod, action = required.split(".", 1)
         letter = ACTION_TO_SRS_LETTER.get(action.lower())
         if letter:
             candidates.append(f"{mod}.*:{letter}")
         candidates.append(f"{mod}.*")
+        srs_mod = INTERNAL_TO_SRS_MODULE.get(mod)
+        if srs_mod:
+            candidates.append(f"{srs_mod}.{action}")
+            candidates.append(f"{srs_mod}.*")
     return candidates
 
 

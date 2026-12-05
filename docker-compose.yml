@@ -136,7 +136,63 @@ services:
       - frontend
       - backend
 
+  clamav:
+    image: clamav/clamav:stable
+    container_name: sme_erp_clamav
+    profiles: ["security"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3310:3310"
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p0
+    container_name: sme_erp_pgbouncer
+    profiles: ["ha"]
+    restart: unless-stopped
+    environment:
+      DB_USER: ${POSTGRES_USER:-erp_app}
+      DB_PASSWORD: ${DB_PASSWORD:-erp_secret_change_me}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-sme_erp_prod}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 25
+    ports:
+      - "127.0.0.1:6432:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: sme_erp_prometheus
+    profiles: ["observability"]
+    restart: unless-stopped
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: sme_erp_grafana
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_change_me}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+
 volumes:
   pg_data: {}
   redis_data: {}
   minio_data: {}
+  prometheus_data: {}
+  grafana_data: {}

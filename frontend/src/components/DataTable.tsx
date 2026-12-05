@@ -10,10 +10,11 @@ import {
   SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { ChevronLeft, ChevronRight, Inbox, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Inbox, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Button, Card, Input } from '@/components/ui/primitives';
+import { Button, Card, Input, Select, Tooltip } from '@/components/ui/primitives';
+import { cn } from '@/lib/utils';
 
 interface DataTableProps<TData> {
   columns: ColumnDef<TData, unknown>[];
@@ -38,6 +39,12 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
     getPaginationRowModel: getPaginationRowModel(),
   });
 
+  const totalFiltered = table.getFilteredRowModel().rows.length;
+  const pageIndex = table.getState().pagination.pageIndex;
+  const pageSize = table.getState().pagination.pageSize;
+  const startRow = totalFiltered === 0 ? 0 : pageIndex * pageSize + 1;
+  const endRow = Math.min(totalFiltered, (pageIndex + 1) * pageSize);
+
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
@@ -51,24 +58,47 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
           />
         </div>
         <span className="text-xs text-muted-foreground tabular">
-          {table.getFilteredRowModel().rows.length} {tCommon('records')}
+          {totalFiltered === 0 ? '0' : `${startRow}–${endRow} / ${totalFiltered}`} {tCommon('records')}
         </span>
       </div>
 
-      <div className="relative w-full overflow-x-auto">
+      <div className="relative w-full overflow-x-auto scrollbar-thin">
         <table className="w-full caption-bottom text-sm">
           <thead className="sticky top-0 z-[1] bg-muted/60 backdrop-blur [&_tr]:border-b">
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id} className="border-b">
-                {hg.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    onClick={header.column.getToggleSortingHandler()}
-                    className="h-10 cursor-pointer select-none px-4 text-left align-middle text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase"
-                  >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                  </th>
-                ))}
+                {hg.headers.map((header) => {
+                  const canSort = header.column.getCanSort();
+                  const sorted = header.column.getIsSorted();
+                  return (
+                    <th
+                      key={header.id}
+                      aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      className={cn(
+                        'h-10 px-4 text-left align-middle text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase',
+                        canSort && 'cursor-pointer select-none transition-colors hover:text-foreground'
+                      )}
+                    >
+                      {canSort ? (
+                        <Tooltip content="Click to sort column" side="top">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
+                            {sorted === 'asc' ? (
+                              <ArrowUp className="size-3.5 text-primary" />
+                            ) : sorted === 'desc' ? (
+                              <ArrowDown className="size-3.5 text-primary" />
+                            ) : (
+                              <ArrowUpDown className="size-3 text-muted-foreground/55" />
+                            )}
+                          </span>
+                        </Tooltip>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             ))}
           </thead>
@@ -99,10 +129,26 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
         </table>
       </div>
 
-      <div className="flex items-center justify-between border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
-        <span className="tabular">
-          {tCommon('page')} {table.getState().pagination.pageIndex + 1} {tCommon('of')} {Math.max(1, table.getPageCount())}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-3">
+          <span className="tabular">
+            {tCommon('page')} {pageIndex + 1} {tCommon('of')} {Math.max(1, table.getPageCount())}
+          </span>
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <span>Rows:</span>
+            <Select
+              value={String(pageSize)}
+              onChange={(val) => table.setPageSize(Number(val))}
+              searchable={false}
+              options={[
+                { value: '10', label: '10' },
+                { value: '25', label: '25' },
+                { value: '50', label: '50' },
+              ]}
+              className="h-7 w-[68px] px-2 text-xs"
+            />
+          </div>
+        </div>
         <div className="flex items-center gap-1.5">
           <Button
             variant="outline"

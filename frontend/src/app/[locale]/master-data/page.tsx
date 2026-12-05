@@ -35,6 +35,19 @@ interface PriceListRow {
   valid_from: string;
 }
 
+interface UomRow {
+  id: string;
+  code: string;
+  name_en: string;
+}
+
+interface UomConvRow {
+  id: string;
+  from_uom_id: string;
+  to_uom_id: string;
+  factor: string;
+}
+
 export default function MasterDataPage() {
   const t = useTranslations('pages.masterData');
   const qc = useQueryClient();
@@ -47,6 +60,9 @@ export default function MasterDataPage() {
   const [brandName, setBrandName] = useState('');
   const [plName, setPlName] = useState('');
   const [plTier, setPlTier] = useState('VIP');
+  const [fromUomId, setFromUomId] = useState('');
+  const [toUomId, setToUomId] = useState('');
+  const [uomFactor, setUomFactor] = useState('12.000000');
 
   const { data } = useQuery({
     queryKey: ['mdm-products'],
@@ -54,6 +70,21 @@ export default function MasterDataPage() {
   });
   const { data: brands } = useQuery({ queryKey: ['mdm-brands'], queryFn: () => apiFetch<BrandRow[]>('/mdm/brands') });
   const { data: priceLists } = useQuery({ queryKey: ['mdm-price-lists'], queryFn: () => apiFetch<PriceListRow[]>('/mdm/price-lists') });
+  const { data: uoms } = useQuery({ queryKey: ['mdm-uoms'], queryFn: () => apiFetch<UomRow[]>('/mdm/uoms') });
+  const { data: uomConvs } = useQuery({ queryKey: ['mdm-uom-convs'], queryFn: () => apiFetch<UomConvRow[]>('/mdm/uom-conversions') });
+
+  const createUomConv = useMutation({
+    mutationFn: () =>
+      apiFetch('/mdm/uom-conversions', {
+        method: 'POST',
+        body: JSON.stringify({
+          from_uom_id: fromUomId || uoms?.[0]?.id,
+          to_uom_id: toUomId || uoms?.[1]?.id || uoms?.[0]?.id,
+          factor: uomFactor,
+        }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mdm-uom-convs'] }),
+  });
 
   const createBrand = useMutation({
     mutationFn: () => apiFetch('/mdm/brands', { method: 'POST', body: JSON.stringify({ code: brandCode, name_en: brandName }) }),
@@ -192,6 +223,39 @@ export default function MasterDataPage() {
             </CardContent>
           </Card>
         </div>
+
+        <Card>
+          <CardHeader><CardTitle>Unit of Measure (UoM) Conversions</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                createUomConv.mutate();
+              }}
+              className="grid gap-2 sm:grid-cols-4"
+            >
+              <NativeSelect value={fromUomId || uoms?.[0]?.id || ''} onChange={(e) => setFromUomId(e.target.value)}>
+                {(uoms || []).map((u) => <option key={u.id} value={u.id}>From: {u.code} ({u.name_en})</option>)}
+              </NativeSelect>
+              <NativeSelect value={toUomId || uoms?.[1]?.id || uoms?.[0]?.id || ''} onChange={(e) => setToUomId(e.target.value)}>
+                {(uoms || []).map((u) => <option key={u.id} value={u.id}>To: {u.code} ({u.name_en})</option>)}
+              </NativeSelect>
+              <Input value={uomFactor} onChange={(e) => setUomFactor(e.target.value)} placeholder="Factor (e.g. 12)" required />
+              <Button type="submit" size="sm" disabled={!uoms?.length}>Add Conversion</Button>
+            </form>
+            <div className="grid gap-2 sm:grid-cols-3 text-xs">
+              {(uomConvs || []).map((c) => {
+                const fromCode = uoms?.find((u) => u.id === c.from_uom_id)?.code || c.from_uom_id.slice(0, 6);
+                const toCode = uoms?.find((u) => u.id === c.to_uom_id)?.code || c.to_uom_id.slice(0, 6);
+                return (
+                  <div key={c.id} className="flex items-center justify-between rounded border px-2.5 py-1.5 font-mono">
+                    <span>1 {fromCode} = {c.factor} {toCode}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </ErpShell>
   );

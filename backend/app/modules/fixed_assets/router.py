@@ -15,7 +15,7 @@ from app.core.rbac import CurrentUserContext, enforce_permission
 from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
 from app.modules.admin.service import next_document_number
-from app.modules.fixed_assets.models import FamAsset
+from app.modules.fixed_assets.models import FamAsset, FamAssetTransaction, FamDepreciationSchedule
 
 router = APIRouter(prefix="/fixed-assets", tags=["M19 Fixed Assets (Optional)"])
 
@@ -69,6 +69,18 @@ async def create_asset(payload: AssetCreate, ctx: CurrentUserContext = Depends(g
         updated_by=ctx.user_id,
     )
     db.add(asset)
+    await db.flush()
+    db.add(
+        FamAssetTransaction(
+            company_id=ctx.company_id,
+            asset_id=asset.id,
+            txn_type="ACQUIRE",
+            txn_date=payload.acquisition_date,
+            amount_base=round_money(payload.acquisition_cost_base),
+            created_by=ctx.user_id,
+            updated_by=ctx.user_id,
+        )
+    )
     await db.commit()
     return {"id": str(asset.id), "asset_code": asset.asset_code}
 
@@ -79,13 +91,14 @@ async def run_monthly_depreciation(
     ctx: CurrentUserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """BR-023 / Table 8.2 #13: Compute monthly depreciation & post balanced GL entry."""
+    """BR-023 / Table 8.2 #13: Compute monthly depreciation, log schedule rows & post balanced GL entry."""
     enforce_permission(ctx, "fixed_assets.post")
     assets = (
         await db.execute(select(FamAsset).where(FamAsset.company_id == ctx.company_id, FamAsset.status == "ACTIVE"))
     ).scalars().all()
 
     total_depr = ZERO_MONEY
+    charged_items: list[tuple[FamAsset, Decimal]] = []
     for a in assets:
         depreciable = round_money(a.acquisition_cost_base - a.salvage_value_base)
         remaining = round_money(depreciable - a.accumulated_depr_base)
@@ -98,6 +111,7 @@ async def run_monthly_depreciation(
         if a.accumulated_depr_base >= depreciable:
             a.status = "FULLY_DEPRECIATED"
         total_depr = round_money(total_depr + charge)
+        charged_items.append((a, charge))
 
     je_id = None
     if total_depr > ZERO_MONEY:
@@ -116,5 +130,32 @@ async def run_monthly_depreciation(
             source_id=uuid.uuid5(ctx.company_id, posting_date.strftime("%Y-%m")),
         )
         je_id = je.id
+    for a, charge in charged_items:
+        nbv = round_money(a.acquisition_cost_base - a.accumulated_depr_base)
+        db.add(
+            FamDepreciationSchedule(
+                company_id=ctx.company_id,
+                asset_id=a.id,
+                period_date=posting_date,
+                depreciation_base=charge,
+                accumulated_base=a.accumulated_depr_base,
+                net_book_value_base=nbv,
+                is_posted=True,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
+        db.add(
+            FamAssetTransaction(
+                company_id=ctx.company_id,
+                asset_id=a.id,
+                txn_type="DEPRECIATE",
+                txn_date=posting_date,
+                amount_base=charge,
+                journal_entry_id=je_id,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+        )
     await db.commit()
     return {"total_depreciation_base": str(total_depr), "journal_entry_id": str(je_id) if je_id else None}

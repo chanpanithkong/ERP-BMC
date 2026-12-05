@@ -43,6 +43,7 @@ from app.modules.reports.router import router as reports_router
 from app.modules.sales.router import router as sales_router
 from app.modules.srs_endpoints import master_router, platform_router
 from app.modules.srs_fin_routes import assets_router, fin_ext_router, workflow_router
+from app.modules.srs_integrations import router as integrations_router
 from app.modules.srs_ops_routes import crm_ops_router, ops_ext_router, pur_ops_router, sales_ops_router, warehouse_router
 from app.seed import seed_initial_data
 
@@ -107,6 +108,9 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 
+_METRICS: dict[str, int] = {"http_requests_total": 0, "http_5xx_total": 0}
+
+
 @app.middleware("http")
 async def request_context_middleware(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
@@ -114,17 +118,41 @@ async def request_context_middleware(request: Request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - start) * 1000
+    _METRICS["http_requests_total"] += 1
+    if response.status_code >= 500:
+        _METRICS["http_5xx_total"] += 1
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
     return response
 
 
+@app.get("/metrics", tags=["Health"])
+async def prometheus_metrics():
+    from fastapi.responses import PlainTextResponse
+    from app.db.models import Base
+
+    lines = [
+        "# HELP erp_http_requests_total Total HTTP requests served",
+        "# TYPE erp_http_requests_total counter",
+        f"erp_http_requests_total {_METRICS['http_requests_total']}",
+        "# HELP erp_http_5xx_total Total 5xx server responses",
+        "# TYPE erp_http_5xx_total counter",
+        f"erp_http_5xx_total {_METRICS['http_5xx_total']}",
+        "# HELP erp_schema_tables_total Registered ORM database tables",
+        "# TYPE erp_schema_tables_total gauge",
+        f"erp_schema_tables_total {len(Base.metadata.tables)}",
+    ]
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
+
 @app.get("/health/live", tags=["Health"])
+@app.get(f"{settings.API_V1_PREFIX}/health/live", tags=["Health"])
 async def health_live():
     return {"status": "ok", "service": settings.APP_NAME, "version": settings.APP_VERSION}
 
 
 @app.get("/health/ready", tags=["Health"])
+@app.get(f"{settings.API_V1_PREFIX}/health/ready", tags=["Health"])
 async def health_ready():
     db_ok = False
     try:
@@ -176,5 +204,19 @@ for router in [
     platform_router,
     fin_ext_router,
     ops_ext_router,
+    integrations_router,
 ]:
     app.include_router(router, prefix=settings.API_V1_PREFIX)
+
+from app.modules.srs_registry_router import _normalize_route_sig, build_srs_registry_router
+
+_existing_sigs: set[tuple[str, str]] = set()
+for _route in app.routes:
+    _methods = getattr(_route, "methods", None)
+    _path = getattr(_route, "path", "")
+    if _methods and _path.startswith(settings.API_V1_PREFIX):
+        for _m in _methods:
+            if _m not in ("HEAD", "OPTIONS"):
+                _existing_sigs.add(_normalize_route_sig(_m, _path))
+
+app.include_router(build_srs_registry_router(_existing_sigs), prefix=settings.API_V1_PREFIX)

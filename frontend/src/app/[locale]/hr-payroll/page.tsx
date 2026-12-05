@@ -2,13 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Wallet } from 'lucide-react';
+import { FileText, Wallet } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Button, Input, PageHeader, StatusBadge } from '@/components/ui/primitives';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 
 interface EmployeeRow {
   id: string;
@@ -44,6 +44,7 @@ export default function HrPayrollPage() {
   const { data: employees } = useQuery({ queryKey: ['hr-employees'], queryFn: () => apiFetch<EmployeeRow[]>('/hr/employees') });
   const { data: runs } = useQuery({ queryKey: ['pay-runs'], queryFn: () => apiFetch<PayRunRow[]>('/payroll/runs') });
   const { data: statutory } = useQuery({ queryKey: ['pay-stat'], queryFn: () => apiFetch<Array<{ id: string; config_name: string; effective_from: string; nssf_wage_floor_khr: string; nssf_wage_ceiling_khr: string; nssf_occ_risk_er_pct: string; nssf_health_er_pct: string; nssf_pension_er_pct: string; nssf_pension_ee_pct: string; tos_dependent_relief_khr: string }>>('/payroll/statutory') });
+  const { data: payslips } = useQuery({ queryKey: ['pay-slips'], queryFn: () => apiFetch<Array<{ id: string; emp_code: string; full_name_en: string; gross_khr: string; tos_khr: string; net_pay_base: string }>>('/payroll/payslips') });
   const { data: holidays } = useQuery({ queryKey: ['hr-holidays'], queryFn: () => apiFetch<Array<{ id: string; holiday_date: string; name_en: string; name_km: string }>>('/hr/holidays') });
 
   const computeRun = useMutation({
@@ -123,6 +124,31 @@ export default function HrPayrollPage() {
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('empTitle')}</h2>
           <DataTable columns={empCols} data={employees || []} />
+        </div>
+
+        <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
+          <h3 className="text-sm font-semibold">Employee Payslips (Bilingual PDF)</h3>
+          {!payslips || payslips.length === 0 ? (
+            <p className="text-muted-foreground">Compute a payroll run to generate employee payslips.</p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {payslips.slice(0, 12).map((s) => (
+                <div key={s.id} className="flex items-center justify-between rounded-lg border px-3 py-2">
+                  <div>
+                    <p className="font-medium">{s.emp_code} — {s.full_name_en}</p>
+                    <p className="text-muted-foreground font-mono">Net ${s.net_pay_base} · ToS {Number(s.tos_khr).toLocaleString()} KHR</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => downloadAuthenticatedFile(`/documents/payslip/${s.id}/pdf`, `${s.emp_code}-payslip.pdf`).catch((e) => setErr(e.message))}
+                  >
+                    <FileText className="size-3.5" /> PDF
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">

@@ -576,12 +576,23 @@ async def change_password(
 
 
 @router.post("/password-forgot")
-async def password_forgot(payload: PasswordForgotRequest, db: AsyncSession = Depends(get_db)):
+async def password_forgot(payload: PasswordForgotRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    allowed, _ = await redis_manager.check_rate_limit(f"pwforgot:{ip}", limit=10, window_sec=300)
+    if not allowed:
+        from app.core.exceptions import ERPException
+        raise ERPException(429, "RATE_LIMITED", "Too many password reset requests; try again later.")
     user = (await db.execute(select(AuthUser).where(AuthUser.email == payload.email, AuthUser.deleted_at.is_(None)))).scalar_one_or_none()
     if user:
+        from app.core.mailer import send_email_async
         token = generate_refresh_token()
         cache = await redis_manager.get_client()
         await cache.set(f"pwreset:{hash_token(token)}", str(user.id), ex=900)
+        await send_email_async(
+            user.email,
+            "ICT BMC SME-ERP Password Reset",
+            f"Use this reset token within 15 minutes: {token}",
+        )
     return {"status": "ok", "message": "If the account exists, a password reset link has been queued."}
 
 
@@ -637,6 +648,16 @@ async def iam_update_user(
 @iam_router.get("/roles")
 async def iam_list_roles(ctx: CurrentUserContext = Depends(get_current_user)):
     return await list_roles(ctx=ctx)
+
+
+@iam_router.get("/permissions")
+async def iam_list_permissions(ctx: CurrentUserContext = Depends(get_current_user)):
+    enforce_permission(ctx, "iam.permissions:V")
+    from app.core.srs_permissions import SRS_PERMISSIONS
+    return [
+        {"code": c, "module_code": m, "resource": r, "action": a, "description": d}
+        for c, m, r, a, d in SRS_PERMISSIONS
+    ]
 
 
 @iam_router.post("/audit-logs/verify")

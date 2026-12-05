@@ -106,5 +106,13 @@ class RedisManager:
             if keys:
                 await client.delete(*keys)
 
+    async def check_rate_limit(self, key: str, limit: int = 10, window_sec: int = 60) -> tuple[bool, int]:
+        """Fixed-window counter via Redis with automatic in-memory fallback."""
+        client = await self.get_client()
+        count = int(await client.incr(key))
+        if count == 1:
+            await client.expire(key, window_sec)
+        return count <= limit, count
+
 
 redis_manager = RedisManager()

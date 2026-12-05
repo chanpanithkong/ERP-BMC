@@ -42,7 +42,7 @@ from app.modules.expenses.models import ExpClaim
 from app.modules.fixed_assets.models import FamAsset, FamAssetMaintenance, FamAssetTransaction, FamDepreciationSchedule
 from app.modules.hr.models import HrEmployee, HrEmploymentContract, HrHoliday, HrLeaveBalance, HrPerformanceReview, HrPosition
 from app.modules.mdm.models import MdmBrand, MdmPriceList, MdmPriceListItem, MdmProduct, MdmUom, MdmUomConversion
-from app.modules.payroll.models import PayStatutoryConfig
+from app.modules.payroll.models import PayPayslip, PayStatutoryConfig
 from app.modules.purchasing.models import PurSupplier
 from app.modules.sales.models import SalesInvoice
 
@@ -927,3 +927,36 @@ async def create_attachment(payload: AttachmentCreate, ctx: CurrentUserContext =
     db.add(doc)
     await db.commit()
     return {"id": str(doc.id), "object_key": doc.object_key}
+
+
+@fin_ext_router.get("/payroll/payslips")
+async def list_payroll_payslips(
+    run_id: Optional[uuid.UUID] = None,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SRS M18: List employee payslips (optionally filtered by pay run) for Payslip PDF export."""
+    enforce_permission(ctx, "payroll.view")
+    stmt = (
+        select(PayPayslip, HrEmployee.emp_code, HrEmployee.full_name_en)
+        .join(HrEmployee, HrEmployee.id == PayPayslip.employee_id)
+        .where(PayPayslip.company_id == ctx.company_id)
+    )
+    if run_id:
+        stmt = stmt.where(PayPayslip.payroll_run_id == run_id)
+    rows = (await db.execute(stmt.order_by(PayPayslip.created_at.desc()).limit(100))).all()
+    return [
+        {
+            "id": str(p.id),
+            "payroll_run_id": str(p.payroll_run_id),
+            "employee_id": str(p.employee_id),
+            "emp_code": emp_code,
+            "full_name_en": full_name_en,
+            "gross_khr": str(p.gross_khr),
+            "nssf_ee_khr": str(p.nssf_ee_khr),
+            "tos_khr": str(p.tos_khr),
+            "net_pay_khr": str(p.net_pay_khr),
+            "net_pay_base": str(p.net_pay_base),
+        }
+        for p, emp_code, full_name_en in rows
+    ]

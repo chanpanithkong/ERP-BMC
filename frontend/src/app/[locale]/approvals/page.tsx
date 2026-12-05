@@ -5,7 +5,7 @@ import { Check, CheckSquare, Inbox, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, PageHeader } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface PendingApproval {
@@ -23,6 +23,28 @@ export default function ApprovalsPage() {
   const tCommon = useTranslations('common');
   const qc = useQueryClient();
   const [err, setErr] = useState('');
+  const [ruleDocType, setRuleDocType] = useState('PURCHASE_ORDER');
+  const [ruleStep, setRuleStep] = useState('1');
+  const [ruleMinAmt, setRuleMinAmt] = useState('1000.0000');
+  const [ruleRole, setRuleRole] = useState('FINANCE_MANAGER');
+
+  const createRule = useMutation({
+    mutationFn: () =>
+      apiFetch('/workflow/rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          document_type: ruleDocType,
+          step_order: Number(ruleStep) || 1,
+          min_amount_base: ruleMinAmt,
+          approver_role_code: ruleRole,
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['wf-rules'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
   const { data: pending } = useQuery({
     queryKey: ['apr-pending'],
     queryFn: () => apiFetch<PendingApproval[]>('/approvals/pending'),
@@ -91,8 +113,32 @@ export default function ApprovalsPage() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="p-4 space-y-2 text-xs">
+          <Card className="p-4 space-y-3 text-xs">
             <h2 className="text-sm font-semibold">Approval Matrix Rules ({rules?.length || 0})</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                createRule.mutate();
+              }}
+              className="grid gap-2 sm:grid-cols-5"
+            >
+              <NativeSelect value={ruleDocType} onChange={(e) => setRuleDocType(e.target.value)}>
+                <option value="PURCHASE_ORDER">PURCHASE_ORDER</option>
+                <option value="SALES_ORDER">SALES_ORDER</option>
+                <option value="EXPENSE_CLAIM">EXPENSE_CLAIM</option>
+                <option value="PAYROLL_RUN">PAYROLL_RUN</option>
+              </NativeSelect>
+              <Input value={ruleStep} onChange={(e) => setRuleStep(e.target.value)} placeholder="Step" />
+              <Input value={ruleMinAmt} onChange={(e) => setRuleMinAmt(e.target.value)} placeholder="Min ($)" />
+              <NativeSelect value={ruleRole} onChange={(e) => setRuleRole(e.target.value)}>
+                <option value="BRANCH_MANAGER">BRANCH_MANAGER</option>
+                <option value="FINANCE_MANAGER">FINANCE_MANAGER</option>
+                <option value="GENERAL_MANAGER">GENERAL_MANAGER</option>
+                <option value="BUSINESS_OWNER">BUSINESS_OWNER</option>
+                <option value="APPROVER">APPROVER</option>
+              </NativeSelect>
+              <Button type="submit" size="sm">+ Add Rule</Button>
+            </form>
             {rules?.length ? (
               rules.map((r) => (
                 <div key={r.id} className="flex justify-between rounded border px-2.5 py-1.5">

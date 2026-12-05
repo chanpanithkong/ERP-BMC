@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Donut, TrendChart } from '@/components/Charts';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Badge, Button, Card, Section, Skeleton, StatCard } from '@/components/ui/primitives';
 import { Link } from '@/i18n/routing';
@@ -38,6 +38,9 @@ interface DashboardSummary {
   ap_aging: Record<string, string>;
   low_stock_alerts: Array<{ sku: string; name_en: string; available: string; reorder_point: string }>;
 }
+
+const fmtUsd = (v: number) =>
+  `$${Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function DashboardPage() {
   const t = useTranslations('dashboard');
@@ -84,6 +87,15 @@ export default function DashboardPage() {
         ]
       : [];
 
+  const liquidityDonut = data
+    ? [
+        { name: t('cashBank'), value: Math.max(0, Number(data.kpis.cash_and_bank)), color: 'var(--chart-1)' },
+        { name: t('inventoryVal'), value: Math.max(0, Number(data.kpis.inventory_valuation)), color: 'var(--chart-2)' },
+        { name: t('openAr'), value: Math.max(0, Number(data.ar_aging.total || 0)), color: 'var(--chart-3)' },
+        { name: t('openAp'), value: Math.max(0, Number(data.ap_aging.total || 0)), color: 'var(--chart-4)' },
+      ].filter((d) => d.value > 0)
+    : [];
+
   const displayName = user
     ? locale === 'km' && user.full_name_km
       ? user.full_name_km
@@ -100,8 +112,8 @@ export default function DashboardPage() {
             <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               {user?.roles.map((r) => (
-                <Badge key={r} tone="primary">
-                  {r.replace('_', ' ')}
+                <Badge key={r} tone="primary" dot>
+                  {r.replaceAll('_', ' ')}
                 </Badge>
               ))}
               <span>
@@ -131,7 +143,7 @@ export default function DashboardPage() {
                 <Calculator /> {t('quickGl')}
               </Button>
             </Link>
-            <Button variant="ghost" size="icon" onClick={() => refetch()} aria-label={tCommon('refresh')}>
+            <Button variant="ghost" size="icon" onClick={() => refetch()} tooltip={tCommon('refresh')}>
               <RefreshCw />
             </Button>
           </div>
@@ -157,28 +169,28 @@ export default function DashboardPage() {
               <StatCard
                 icon={TrendingUp}
                 label={t('revenue')}
-                value={`$${Number(data.kpis.total_revenue).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                value={fmtUsd(Number(data.kpis.total_revenue))}
                 hint={t('revenueHint')}
                 tone="default"
               />
               <StatCard
                 icon={DollarSign}
                 label={t('netProfit')}
-                value={`$${Number(data.kpis.net_profit).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                value={fmtUsd(Number(data.kpis.net_profit))}
                 hint={t('netProfitHint')}
                 tone="gold"
               />
               <StatCard
                 icon={Wallet}
                 label={t('cashBank')}
-                value={`$${Number(data.kpis.cash_and_bank).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                value={fmtUsd(Number(data.kpis.cash_and_bank))}
                 hint={t('cashBankHint')}
                 tone="info"
               />
               <StatCard
                 icon={Package}
                 label={t('inventoryVal')}
-                value={`$${Number(data.kpis.inventory_valuation).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                value={fmtUsd(Number(data.kpis.inventory_valuation))}
                 hint={t('inventoryValHint')}
                 tone="success"
               />
@@ -203,9 +215,9 @@ export default function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedYear('ALL')}
-                          className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                          className={`cursor-pointer rounded-md px-2 py-1 font-medium transition-colors ${
                             selectedYear === 'ALL'
-                              ? 'bg-background text-foreground shadow-xs'
+                              ? 'bg-card text-foreground shadow-sm'
                               : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
@@ -216,9 +228,9 @@ export default function DashboardPage() {
                             key={yr}
                             type="button"
                             onClick={() => setSelectedYear(yr)}
-                            className={`rounded-md px-2 py-1 font-medium tabular transition-colors ${
+                            className={`cursor-pointer rounded-md px-2 py-1 font-medium tabular transition-colors ${
                               selectedYear === yr
-                                ? 'bg-background text-foreground shadow-xs'
+                                ? 'bg-card text-foreground shadow-sm'
                                 : 'text-muted-foreground hover:text-foreground'
                             }`}
                           >
@@ -235,38 +247,39 @@ export default function DashboardPage() {
                   </div>
                 }
               >
-                <div className="h-64 w-full pt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                      <YAxis tick={{ fontSize: 12 }} />
-                      <Tooltip />
-                      <Legend />
-                      <Bar dataKey="Revenue" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Expenses" fill="var(--chart-4)" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Profit" fill="var(--chart-2)" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <TrendChart
+                  data={chartData}
+                  xKey="name"
+                  height={264}
+                  fmt={fmtUsd}
+                  series={[
+                    { key: 'Revenue', name: 'Revenue', color: 'var(--chart-1)' },
+                    { key: 'Expenses', name: 'COGS & Expenses', color: 'var(--chart-4)' },
+                    { key: 'Profit', name: 'Net Profit', color: 'var(--chart-2)' },
+                  ]}
+                />
               </Section>
 
               <Section title={`${t('arAging')} & ${t('apAging')}`} description={t('agingDesc')}>
-                <div className="space-y-3 text-sm">
-                  <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3.5 py-2.5">
-                    <span className="text-muted-foreground">{t('openAr')}</span>
-                    <span className="font-semibold text-primary tabular">
-                      ${Number(data.ar_aging.total || 0).toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3.5 py-2.5">
-                    <span className="text-muted-foreground">{t('openAp')}</span>
-                    <span className="font-semibold text-warning tabular">
-                      ${Number(data.ap_aging.total || 0).toFixed(2)}
-                    </span>
+                <div className="space-y-4 text-sm">
+                  <Donut data={liquidityDonut} height={148} fmt={fmtUsd} />
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-lg border bg-muted/40 px-3 py-2">
+                      <div className="text-muted-foreground">{t('openAr')}</div>
+                      <div className="mt-0.5 text-sm font-semibold text-primary tabular">
+                        {fmtUsd(Number(data.ar_aging.total || 0))}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border bg-muted/40 px-3 py-2">
+                      <div className="text-muted-foreground">{t('openAp')}</div>
+                      <div className="mt-0.5 text-sm font-semibold text-warning tabular">
+                        {fmtUsd(Number(data.ap_aging.total || 0))}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="pt-2">
+                  <div className="pt-1">
                     <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                       <AlertTriangle className="size-3.5 text-warning" />
                       {t('lowStock')}
@@ -277,7 +290,7 @@ export default function DashboardPage() {
                       </p>
                     ) : (
                       <ul className="space-y-1.5 text-xs">
-                        {data.low_stock_alerts.map((item) => (
+                        {data.low_stock_alerts.slice(0, 4).map((item) => (
                           <li
                             key={item.sku}
                             className="flex items-center justify-between rounded-lg border bg-danger-soft/40 px-3 py-2"
@@ -285,7 +298,7 @@ export default function DashboardPage() {
                             <span className="truncate font-medium">
                               {item.sku} — {item.name_en}
                             </span>
-                            <Badge tone="danger" className="tabular">
+                            <Badge tone="danger" dot className="tabular">
                               {Number(item.available).toFixed(0)} {t('left')}
                             </Badge>
                           </li>

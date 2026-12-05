@@ -653,31 +653,48 @@ async def ar_list_receipts(ctx: CurrentUserContext = Depends(get_current_user), 
 
 
 @receivables_router.post("/receipts", status_code=201)
-async def ar_create_receipt(payload: PaymentCreateRequest, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def ar_create_receipt(
+    payload: PaymentCreateRequest,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     payload.payment_type = "RECEIPT"
     payload.partner_type = "CUSTOMER"
-    return await create_payment(payload=payload, ctx=ctx, db=db)
+    return await create_payment(payload=payload, idempotency_key=idempotency_key, ctx=ctx, db=db)
 
 
 @receivables_router.get("/aging")
 async def ar_aging_report(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "receivables.view")
     invs = (await db.execute(select(SalesInvoice).where(SalesInvoice.company_id == ctx.company_id, SalesInvoice.status.in_(["POSTED", "PARTIALLY_PAID"])))).scalars().all()
-    return [{"id": str(i.id), "doc_no": i.doc_no, "due_date": i.due_date.isoformat(), "balance_due_txn": str(i.balance_due_txn), "currency": i.currency} for i in invs]
+    return [{"id": str(i.id), "doc_no": i.doc_no, "customer_id": str(i.customer_id), "due_date": i.due_date.isoformat(), "balance_due_txn": str(i.balance_due_txn), "currency": i.currency} for i in invs]
 
 
 @payables_router.get("/bills")
 async def ap_list_bills(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "payables.view")
     bills = (await db.execute(select(PurSupplierBill).where(PurSupplierBill.company_id == ctx.company_id).order_by(PurSupplierBill.bill_date.desc()))).scalars().all()
-    return [{"id": str(b.id), "doc_no": b.doc_no, "bill_date": b.bill_date.isoformat(), "due_date": b.due_date.isoformat(), "total_amount_base": str(b.total_amount_base), "balance_due_txn": str(b.balance_due_txn), "status": b.status, "match_status": b.match_status} for b in bills]
+    return [{"id": str(b.id), "doc_no": b.doc_no, "supplier_id": str(b.supplier_id), "bill_date": b.bill_date.isoformat(), "due_date": b.due_date.isoformat(), "total_amount_base": str(b.total_amount_base), "balance_due_txn": str(b.balance_due_txn), "status": b.status, "match_status": b.match_status} for b in bills]
+
+
+@payables_router.post("/payments", status_code=201)
+async def ap_create_payment(
+    payload: PaymentCreateRequest,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    payload.payment_type = "VENDOR_PAYMENT"
+    payload.partner_type = "SUPPLIER"
+    return await create_payment(payload=payload, idempotency_key=idempotency_key, ctx=ctx, db=db)
 
 
 @payables_router.get("/aging")
 async def ap_aging_report(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "payables.view")
     bills = (await db.execute(select(PurSupplierBill).where(PurSupplierBill.company_id == ctx.company_id, PurSupplierBill.status.in_(["POSTED", "PARTIALLY_PAID"])))).scalars().all()
-    return [{"id": str(b.id), "doc_no": b.doc_no, "due_date": b.due_date.isoformat(), "balance_due_txn": str(b.balance_due_txn), "currency": b.currency} for b in bills]
+    return [{"id": str(b.id), "doc_no": b.doc_no, "supplier_id": str(b.supplier_id), "due_date": b.due_date.isoformat(), "balance_due_txn": str(b.balance_due_txn), "currency": b.currency} for b in bills]
 
 
 @cash_router.get("/accounts")

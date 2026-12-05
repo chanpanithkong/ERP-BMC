@@ -3,8 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Lock, Unlock } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
+import { useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
-import { Badge, Button, Card, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface CompanyRow {
@@ -31,8 +32,51 @@ export default function OrgPage() {
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const qc = useQueryClient();
+  const [brCode, setBrCode] = useState('');
+  const [brName, setBrName] = useState('');
+  const [ccCode, setCcCode] = useState('');
+  const [ccName, setCcName] = useState('');
+  const [fyYear, setFyYear] = useState('2027');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
   const { data: companies } = useQuery({ queryKey: ['org-companies'], queryFn: () => apiFetch<CompanyRow[]>('/org/companies') });
+  const { data: branches } = useQuery({ queryKey: ['org-branches'], queryFn: () => apiFetch<Array<{ id: string; code: string; name_en: string; phone: string | null }>>('/org/branches') });
+  const { data: costCenters } = useQuery({ queryKey: ['org-cc'], queryFn: () => apiFetch<Array<{ id: string; code: string; name_en: string }>>('/org/cost-centers') });
   const { data: periods } = useQuery({ queryKey: ['org-periods'], queryFn: () => apiFetch<PeriodRow[]>('/org/periods') });
+
+  const addBranch = useMutation({
+    mutationFn: () => apiFetch('/org/branches', { method: 'POST', body: JSON.stringify({ code: brCode, name_en: brName }) }),
+    onSuccess: () => {
+      setErr('');
+      setBrCode('');
+      setBrName('');
+      setMsg('Branch created.');
+      qc.invalidateQueries({ queryKey: ['org-branches'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const addCostCenter = useMutation({
+    mutationFn: () => apiFetch('/org/cost-centers', { method: 'POST', body: JSON.stringify({ code: ccCode, name_en: ccName }) }),
+    onSuccess: () => {
+      setErr('');
+      setCcCode('');
+      setCcName('');
+      setMsg('Cost center created.');
+      qc.invalidateQueries({ queryKey: ['org-cc'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const genPeriods = useMutation({
+    mutationFn: () => apiFetch('/org/periods/generate', { method: 'POST', body: JSON.stringify({ fiscal_year: Number(fyYear) || 2027 }) }),
+    onSuccess: () => {
+      setErr('');
+      setMsg(`Generated 12 fiscal periods for ${fyYear}.`);
+      qc.invalidateQueries({ queryKey: ['org-periods'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
 
   const closePeriod = useMutation({
     mutationFn: (id: string) => apiFetch(`/org/periods/${id}/close`, { method: 'POST' }),
@@ -48,6 +92,8 @@ export default function OrgPage() {
     <ErpShell>
       <div className="space-y-6">
         <PageHeader icon={Building2} title={t('title')} description={t('desc')} />
+        {err && <Alert tone="danger">{err}</Alert>}
+        {msg && <Alert tone="success">{msg}</Alert>}
 
         <div className="grid gap-4 md:grid-cols-2">
           {companies?.map((c) => (
@@ -71,7 +117,15 @@ export default function OrgPage() {
         </div>
 
         <Card className="p-5">
-          <h2 className="mb-3 text-sm font-semibold">{t('periodsTitle')}</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">{t('periodsTitle')}</h2>
+            <div className="flex items-center gap-2">
+              <Input value={fyYear} onChange={(e) => setFyYear(e.target.value)} className="w-24 font-mono text-xs" />
+              <Button size="sm" variant="outline" onClick={() => genPeriods.mutate()} disabled={genPeriods.isPending}>
+                + Generate Year
+              </Button>
+            </div>
+          </div>
           <div className="grid gap-2.5 sm:grid-cols-3 md:grid-cols-4">
             {periods?.map((p) => (
               <div key={p.id} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3 text-xs">
@@ -94,6 +148,54 @@ export default function OrgPage() {
             ))}
           </div>
         </Card>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="p-5 space-y-3 text-xs">
+            <h2 className="text-sm font-semibold">Branches ({branches?.length || 0})</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                addBranch.mutate();
+              }}
+              className="flex gap-2"
+            >
+              <Input value={brCode} onChange={(e) => setBrCode(e.target.value)} placeholder="Code (e.g. BTB)" required className="w-28" />
+              <Input value={brName} onChange={(e) => setBrName(e.target.value)} placeholder="Branch Name" required className="flex-1" />
+              <Button type="submit" size="sm">+ Branch</Button>
+            </form>
+            <div className="space-y-1.5">
+              {(branches || []).map((b) => (
+                <div key={b.id} className="flex justify-between rounded border px-2.5 py-1.5">
+                  <span className="font-mono font-semibold">{b.code}</span>
+                  <span>{b.name_en}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-5 space-y-3 text-xs">
+            <h2 className="text-sm font-semibold">Cost Centers ({costCenters?.length || 0})</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                addCostCenter.mutate();
+              }}
+              className="flex gap-2"
+            >
+              <Input value={ccCode} onChange={(e) => setCcCode(e.target.value)} placeholder="Code (e.g. CC-OPS)" required className="w-32" />
+              <Input value={ccName} onChange={(e) => setCcName(e.target.value)} placeholder="Cost Center Name" required className="flex-1" />
+              <Button type="submit" size="sm">+ Cost Center</Button>
+            </form>
+            <div className="space-y-1.5">
+              {(costCenters || []).map((cc) => (
+                <div key={cc.id} className="flex justify-between rounded border px-2.5 py-1.5">
+                  <span className="font-mono font-semibold">{cc.code}</span>
+                  <span>{cc.name_en}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
       </div>
     </ErpShell>
   );

@@ -53,6 +53,25 @@ export default function AccountingPage() {
     queryKey: ['acc-tb'],
     queryFn: () => apiFetch<{ total_debit: string; total_credit: string; balanced: boolean }>('/accounting/statements/trial-balance'),
   });
+  const { data: taxLedger } = useQuery({
+    queryKey: ['acc-tax-ledger'],
+    queryFn: () => apiFetch<Array<{ id: string; tax_type: string; source_doc_type: string; posting_date: string; taxable_base: string; tax_amount_base: string }>>('/accounting/tax-ledger'),
+  });
+
+  const reverseJe = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ je_no: string }>(`/accounting/journals/${id}/reverse`, {
+        method: 'POST',
+        body: JSON.stringify({ reversal_date: new Date().toISOString().slice(0, 10), reason: 'User reversal from GL Ledger' }),
+      }),
+    onSuccess: (d) => {
+      setErr('');
+      setFxMsg(`Reversal journal ${d.je_no} posted.`);
+      qc.invalidateQueries({ queryKey: ['acc-je'] });
+      qc.invalidateQueries({ queryKey: ['acc-tb'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
 
   const runFxReval = useMutation({
     mutationFn: () =>
@@ -121,6 +140,16 @@ export default function AccountingPage() {
     { accessorKey: 'total_debit_base', header: t('debit'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_debit_base).toFixed(2)}</span> },
     { accessorKey: 'total_credit_base', header: t('credit'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_credit_base).toFixed(2)}</span> },
     { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    {
+      id: 'act',
+      header: tCommon('actions'),
+      cell: ({ row }) =>
+        row.original.status === 'POSTED' ? (
+          <Button size="sm" variant="outline" onClick={() => reverseJe.mutate(row.original.id)}>
+            Reverse
+          </Button>
+        ) : null,
+    },
   ];
 
   return (
@@ -199,6 +228,20 @@ export default function AccountingPage() {
               { accessorKey: 'cr', header: 'Credit (Cr)' },
             ]}
             data={postingRules || []}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <h2 className="text-sm font-semibold">Cambodia GDT Tax Ledger ({taxLedger?.length || 0})</h2>
+          <DataTable
+            columns={[
+              { accessorKey: 'posting_date', header: tCommon('date') },
+              { accessorKey: 'tax_type', header: 'Tax Type', cell: ({ row }) => <Badge tone="info">{row.original.tax_type}</Badge> },
+              { accessorKey: 'source_doc_type', header: 'Source' },
+              { accessorKey: 'taxable_base', header: 'Taxable Base ($)', cell: ({ row }) => <span className="tabular">${Number(row.original.taxable_base).toFixed(2)}</span> },
+              { accessorKey: 'tax_amount_base', header: 'Tax Amount ($)', cell: ({ row }) => <span className="tabular font-semibold">${Number(row.original.tax_amount_base).toFixed(2)}</span> },
+            ]}
+            data={taxLedger || []}
           />
         </div>
       </div>

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
-import { apiFetch, getTaxInvoicePdfUrl } from '@/lib/api';
+import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 
 interface InvoiceRow {
   id: string;
@@ -151,14 +151,13 @@ export default function SalesPage() {
               {t('postGl')}
             </Button>
           )}
-          <a
-            href={getTaxInvoicePdfUrl(row.original.id)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1 rounded-md border bg-card px-3 text-xs font-medium hover:bg-accent"
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => downloadAuthenticatedFile(`/documents/tax-invoice/${row.original.id}/pdf`, `${row.original.doc_no}.pdf`).catch((e) => setErr(e.message))}
           >
             <FileText className="size-3.5" /> {t('pdf')}
-          </a>
+          </Button>
         </div>
       ),
     },

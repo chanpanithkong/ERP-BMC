@@ -44,6 +44,7 @@ export default function PurchasingPage() {
   const { data: bills } = useQuery({ queryKey: ['pur-bills'], queryFn: () => apiFetch<BillRow[]>('/purchasing/bills') });
   const { data: rfqs } = useQuery({ queryKey: ['pur-rfqs'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; issue_date: string; status: string }>>('/purchasing/rfqs') });
   const { data: lcvs } = useQuery({ queryKey: ['pur-lcvs'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; allocation_method: string; total_landed_cost_base: string; status: string }>>('/purchasing/landed-costs') });
+  const { data: purReturns } = useQuery({ queryKey: ['pur-returns'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; return_date: string; total_amount_base: string; status: string }>>('/purchasing/returns') });
   const { data: suppliers } = useQuery({ queryKey: ['pur-suppliers'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/purchasing/suppliers') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
   const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
@@ -93,6 +94,44 @@ export default function PurchasingPage() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  const postBill = useMutation({
+    mutationFn: ({ id, override }: { id: string; override: boolean }) =>
+      apiFetch(`/purchasing/bills/${id}/post?override_variance=${override}`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['pur-bills'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const createPurReturn = useMutation({
+    mutationFn: () =>
+      apiFetch('/purchasing/returns', {
+        method: 'POST',
+        body: JSON.stringify({
+          supplier_id: supplierId || suppliers?.[0]?.id,
+          warehouse_id: warehouseId || warehouses?.[0]?.id,
+          return_date: new Date().toISOString().slice(0, 10),
+          lines: [{ product_id: productId || products?.items[0]?.id, qty_returned: qty, unit_cost_base: unitCost }],
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['pur-returns'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const postPurReturn = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/purchasing/returns/${id}/post?warehouse_id=${warehouseId || warehouses?.[0]?.id}`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      qc.invalidateQueries({ queryKey: ['pur-returns'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
   const approvePo = useMutation({
     mutationFn: (id: string) => apiFetch(`/purchasing/orders/${id}/approve`, { method: 'POST' }),
     onSuccess: () => {
@@ -126,6 +165,20 @@ export default function PurchasingPage() {
     { accessorKey: 'total_amount_txn', header: tCommon('total'), cell: ({ row }) => <span className="tabular">${Number(row.original.total_amount_txn).toFixed(2)}</span> },
     { accessorKey: 'match_status', header: t('threeWayMatch'), cell: ({ row }) => <StatusBadge status={row.original.match_status} /> },
     { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    {
+      id: 'act',
+      header: tCommon('actions'),
+      cell: ({ row }) =>
+        row.original.status === 'DRAFT' ? (
+          <Button size="sm" variant="outline" onClick={() => postBill.mutate({ id: row.original.id, override: false })}>
+            Post Bill
+          </Button>
+        ) : row.original.status === 'VARIANCE_HOLD' ? (
+          <Button size="sm" variant="secondary" onClick={() => postBill.mutate({ id: row.original.id, override: true })}>
+            Override Match
+          </Button>
+        ) : null,
+    },
   ];
 
   return (
@@ -216,6 +269,34 @@ export default function PurchasingPage() {
             />
           </Card>
         </div>
+
+        <Card className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Purchase Returns to Suppliers</h2>
+            <Button size="sm" variant="outline" onClick={() => createPurReturn.mutate()} disabled={!suppliers?.length || !products?.items?.length}>
+              + Return Selected SKU
+            </Button>
+          </div>
+          <DataTable
+            columns={[
+              { accessorKey: 'doc_no', header: 'Return No' },
+              { accessorKey: 'return_date', header: tCommon('date') },
+              { accessorKey: 'total_amount_base', header: 'Amount ($)' },
+              { accessorKey: 'status', header: tCommon('status'), cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+              {
+                id: 'act',
+                header: tCommon('actions'),
+                cell: ({ row }) =>
+                  row.original.status === 'DRAFT' ? (
+                    <Button size="sm" variant="outline" disabled={!warehouses?.length} onClick={() => postPurReturn.mutate(row.original.id)}>
+                      Post Return
+                    </Button>
+                  ) : null,
+              },
+            ]}
+            data={purReturns || []}
+          />
+        </Card>
       </div>
     </ErpShell>
   );

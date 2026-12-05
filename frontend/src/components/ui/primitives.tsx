@@ -1,51 +1,211 @@
 'use client';
 
 import * as React from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn, statusLabel } from '@/lib/utils';
 
+/* ─────────────────────────── PORTAL AUTO-FLIPPING TOOLTIP ─────────────────────────── */
+export function Tooltip({
+  content,
+  side = 'top',
+  children,
+  className,
+}: {
+  content?: React.ReactNode;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  children: React.ReactElement;
+  className?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
+  const [coords, setCoords] = React.useState<{ top: number; left: number; actualSide: 'top' | 'bottom' | 'left' | 'right' }>({
+    top: 0,
+    left: 0,
+    actualSide: side,
+  });
+  const triggerRef = React.useRef<HTMLElement | null>(null);
+  const id = React.useId();
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const updatePosition = React.useCallback(() => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    let actualSide = side;
+    if (side === 'top' && rect.top < 44) actualSide = 'bottom';
+    if (side === 'bottom' && window.innerHeight - rect.bottom < 44) actualSide = 'top';
+    if (side === 'left' && rect.left < 140) actualSide = 'right';
+    if (side === 'right' && window.innerWidth - rect.right < 140) actualSide = 'left';
+
+    let top = rect.top - pad;
+    let left = rect.left + rect.width / 2;
+    if (actualSide === 'bottom') {
+      top = rect.bottom + pad;
+      left = rect.left + rect.width / 2;
+    } else if (actualSide === 'left') {
+      top = rect.top + rect.height / 2;
+      left = rect.left - pad;
+    } else if (actualSide === 'right') {
+      top = rect.top + rect.height / 2;
+      left = rect.right + pad;
+    }
+    const clampedLeft =
+      actualSide === 'top' || actualSide === 'bottom'
+        ? Math.min(Math.max(left, 16), window.innerWidth - 16)
+        : left;
+    setCoords({ top, left: clampedLeft, actualSide });
+  }, [side]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('resize', updatePosition);
+    };
+  }, [open, updatePosition]);
+
+  if (!content) return children;
+
+  const transformClass =
+    coords.actualSide === 'top'
+      ? '-translate-x-1/2 -translate-y-full'
+      : coords.actualSide === 'bottom'
+      ? '-translate-x-1/2'
+      : coords.actualSide === 'left'
+      ? '-translate-x-full -translate-y-1/2'
+      : '-translate-y-1/2';
+
+  const childProps = children.props as Record<string, unknown>;
+
+  return (
+    <>
+      {React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+        ref: (node: HTMLElement | null) => {
+          triggerRef.current = node;
+          const childRef = (children as unknown as { ref?: React.Ref<HTMLElement> }).ref;
+          if (typeof childRef === 'function') childRef(node);
+          else if (childRef && typeof childRef === 'object') {
+            (childRef as React.MutableRefObject<HTMLElement | null>).current = node;
+          }
+        },
+        'aria-describedby': open ? id : undefined,
+        onMouseEnter: (e: React.MouseEvent) => {
+          updatePosition();
+          setOpen(true);
+          if (typeof childProps.onMouseEnter === 'function') (childProps.onMouseEnter as (ev: React.MouseEvent) => void)(e);
+        },
+        onMouseLeave: (e: React.MouseEvent) => {
+          setOpen(false);
+          if (typeof childProps.onMouseLeave === 'function') (childProps.onMouseLeave as (ev: React.MouseEvent) => void)(e);
+        },
+        onFocus: (e: React.FocusEvent) => {
+          updatePosition();
+          setOpen(true);
+          if (typeof childProps.onFocus === 'function') (childProps.onFocus as (ev: React.FocusEvent) => void)(e);
+        },
+        onBlur: (e: React.FocusEvent) => {
+          setOpen(false);
+          if (typeof childProps.onBlur === 'function') (childProps.onBlur as (ev: React.FocusEvent) => void)(e);
+        },
+      })}
+      {mounted &&
+        open &&
+        createPortal(
+          <div
+            id={id}
+            role="tooltip"
+            style={{ top: coords.top, left: coords.left }}
+            className={cn(
+              'pointer-events-none fixed z-[120] max-w-[260px] rounded-md border border-border/60 bg-foreground px-2.5 py-1 text-[11px] font-medium leading-snug text-background shadow-lg',
+              transformClass,
+              className
+            )}
+          >
+            {content}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+/* ─────────────────────────── BUTTON ─────────────────────────── */
 export function Button({
   className,
   variant = 'default',
   size = 'default',
+  tooltip,
+  disabled,
+  children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'success';
-  size?: 'default' | 'sm' | 'lg' | 'icon';
+  variant?: 'default' | 'primary' | 'destructive' | 'danger' | 'outline' | 'secondary' | 'ghost' | 'success';
+  size?: 'default' | 'md' | 'sm' | 'xs' | 'lg' | 'icon' | 'iconSm';
+  tooltip?: string;
 }) {
   const variants: Record<string, string> = {
-    default: 'bg-primary text-primary-foreground shadow-sm hover:opacity-90',
-    destructive: 'bg-destructive text-white shadow-sm hover:opacity-90',
-    outline: 'border bg-card shadow-sm hover:bg-accent hover:text-accent-foreground',
-    secondary: 'bg-secondary text-secondary-foreground hover:opacity-85',
-    ghost: 'hover:bg-accent hover:text-accent-foreground',
-    success: 'bg-success text-white shadow-sm hover:opacity-90',
+    default: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92 active:scale-[0.99]',
+    primary: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92 active:scale-[0.99]',
+    destructive: 'bg-destructive text-white shadow-sm hover:opacity-92',
+    danger: 'bg-destructive text-white shadow-sm hover:opacity-92',
+    outline: 'border border-border bg-card text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground',
+    secondary: 'bg-secondary text-secondary-foreground hover:opacity-88',
+    ghost: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+    success: 'bg-success text-white shadow-sm hover:opacity-92',
   };
   const sizes: Record<string, string> = {
-    default: 'h-9 px-4 py-2 text-sm',
+    default: 'h-9 px-4 py-2 text-sm rounded-lg',
+    md: 'h-9 px-3.5 text-xs rounded-lg',
     sm: 'h-8 rounded-md px-3 text-xs',
-    lg: 'h-10 rounded-md px-6 text-sm',
-    icon: 'h-9 w-9 p-0',
+    xs: 'h-7 rounded-md px-2.5 text-xs',
+    lg: 'min-h-[44px] rounded-lg px-6 text-sm',
+    icon: 'h-9 w-9 p-0 rounded-lg',
+    iconSm: 'h-7 w-7 p-0 rounded-md',
   };
-  return (
+
+  const btn = (
     <button
+      disabled={disabled}
+      aria-label={props['aria-label'] || (typeof children !== 'string' ? tooltip : undefined)}
       className={cn(
-        'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
         variants[variant],
         sizes[size],
         className
       )}
       {...props}
-    />
+    >
+      {children}
+    </button>
   );
+
+  if (!tooltip) return btn;
+  if (disabled) {
+    return (
+      <Tooltip content={tooltip}>
+        <span className="inline-flex">{btn}</span>
+      </Tooltip>
+    );
+  }
+  return <Tooltip content={tooltip}>{btn}</Tooltip>;
 }
 
+/* ─────────────────────────── INPUT & SELECTS ─────────────────────────── */
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
     <input
       ref={ref}
       className={cn(
-        'flex h-9 w-full min-w-0 rounded-md border border-input bg-card px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50',
+        'flex h-9 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-1 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-50',
         className
       )}
       {...props}
@@ -54,18 +214,217 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 );
 Input.displayName = 'Input';
 
-export function NativeSelect({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+export function NativeSelect({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select
-      className={cn(
-        'flex h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm shadow-sm focus-visible:border-ring focus-visible:outline-none disabled:opacity-50',
-        className
-      )}
-      {...props}
-    />
+    <div className="relative w-full">
+      <select
+        className={cn(
+          'flex h-9 w-full cursor-pointer rounded-lg border border-input bg-card pl-3 pr-8 text-sm text-foreground shadow-sm transition-colors hover:border-primary/40 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-50',
+          className
+        )}
+        {...props}
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+    </div>
   );
 }
 
+export interface SelectOption {
+  value: string;
+  label: string;
+  hint?: string;
+}
+
+export function Select({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select...',
+  searchable,
+  disabled,
+  className,
+  id,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  searchable?: boolean;
+  disabled?: boolean;
+  className?: string;
+  id?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+  const [pos, setPos] = React.useState<{ top?: number; bottom?: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 220,
+  });
+  const btnRef = React.useRef<HTMLButtonElement | null>(null);
+  const popRef = React.useRef<HTMLDivElement | null>(null);
+  const searchRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const showSearch = searchable ?? options.length >= 8;
+  const selected = options.find((o) => o.value === value);
+  const filtered = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        o.value.toLowerCase().includes(q) ||
+        (o.hint && o.hint.toLowerCase().includes(q))
+    );
+  }, [options, query]);
+
+  const updatePos = React.useCallback(() => {
+    const el = btnRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const estHeight = Math.min(options.length * 36 + (showSearch ? 48 : 12), 288);
+    const openUp = spaceBelow < estHeight && rect.top > spaceBelow;
+    const width = Math.max(rect.width, 180);
+    const left = Math.min(rect.left, Math.max(8, window.innerWidth - width - 8));
+    if (openUp) {
+      setPos({ bottom: window.innerHeight - rect.top + 6, left, width });
+    } else {
+      setPos({ top: rect.bottom + 6, left, width });
+    }
+  }, [options.length, showSearch]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    updatePos();
+    if (showSearch) {
+      requestAnimationFrame(() => searchRef.current?.focus());
+    }
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, showSearch, updatePos]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          if (disabled) return;
+          setQuery('');
+          setOpen((v) => !v);
+        }}
+        className={cn(
+          'inline-flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-left text-xs font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50',
+          open && 'border-ring ring-2 ring-ring/20',
+          className
+        )}
+      >
+        <span className={cn('truncate', !selected && 'text-muted-foreground')}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <ChevronDown
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground transition-transform duration-150',
+            open && 'rotate-180 text-foreground'
+          )}
+        />
+      </button>
+
+      {mounted &&
+        open &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="listbox"
+            style={{
+              top: pos.top,
+              bottom: pos.bottom,
+              left: pos.left,
+              width: pos.width,
+            }}
+            className="fixed z-[115] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
+          >
+            {showSearch && (
+              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
+                <Search className="size-3.5 shrink-0 text-muted-foreground" />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search options..."
+                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+                />
+              </div>
+            )}
+            <div className="max-h-60 overflow-y-auto p-1 scrollbar-thin">
+              {filtered.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs text-muted-foreground">No matching options</div>
+              ) : (
+                filtered.map((opt) => {
+                  const active = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                        active
+                          ? 'bg-accent font-semibold text-primary'
+                          : 'text-popover-foreground hover:bg-muted/70'
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {opt.label}
+                        {opt.hint && <span className="ml-1.5 text-[11px] text-muted-foreground">{opt.hint}</span>}
+                      </span>
+                      {active && <Check className="size-3.5 shrink-0 text-primary" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+/* ─────────────────────────── CARDS & MODAL ─────────────────────────── */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
@@ -95,31 +454,137 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-md bg-muted', className)} />;
 }
 
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  size = 'md',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+}) {
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  const maxW = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={cn(
+          'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl',
+          maxW
+        )}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+          <div>
+            <h3 className="text-base font-semibold text-card-foreground">{title}</h3>
+            {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="cursor-pointer rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5 scrollbar-thin">{children}</div>
+        {footer && (
+          <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/40 px-5 py-3">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────── BADGES & STATUS ─────────────────────────── */
 const BADGE_TONES: Record<string, string> = {
   default: 'bg-secondary text-secondary-foreground border-border',
+  slate: 'bg-secondary text-secondary-foreground border-border',
   success: 'bg-success-soft text-success border-success/20',
+  emerald: 'bg-success-soft text-success border-success/20',
+  teal: 'bg-success-soft text-success border-success/20',
   warning: 'bg-warning-soft text-warning border-warning/25',
+  amber: 'bg-warning-soft text-warning border-warning/25',
   danger: 'bg-danger-soft text-danger border-danger/20',
+  rose: 'bg-danger-soft text-danger border-danger/20',
   info: 'bg-info-soft text-info border-info/20',
+  blue: 'bg-info-soft text-info border-info/20',
   outline: 'bg-transparent text-foreground border-border',
   primary: 'bg-accent text-accent-foreground border-primary/20',
+  indigo: 'bg-accent text-accent-foreground border-primary/20',
+  purple: 'bg-accent text-accent-foreground border-primary/20',
   gold: 'bg-gold/15 text-gold-foreground border-gold/30',
+};
+
+const BADGE_DOTS: Record<string, string> = {
+  default: 'bg-muted-foreground',
+  slate: 'bg-muted-foreground',
+  success: 'bg-success',
+  emerald: 'bg-success',
+  teal: 'bg-success',
+  warning: 'bg-warning',
+  amber: 'bg-warning',
+  danger: 'bg-danger',
+  rose: 'bg-danger',
+  info: 'bg-info',
+  blue: 'bg-info',
+  outline: 'bg-foreground',
+  primary: 'bg-primary',
+  indigo: 'bg-primary',
+  purple: 'bg-primary',
+  gold: 'bg-gold',
 };
 
 export function Badge({
   tone = 'default',
+  dot,
   className,
+  children,
   ...props
-}: React.HTMLAttributes<HTMLSpanElement> & { tone?: keyof typeof BADGE_TONES }) {
+}: React.HTMLAttributes<HTMLSpanElement> & {
+  tone?: keyof typeof BADGE_TONES;
+  dot?: boolean;
+}) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-medium',
-        BADGE_TONES[tone],
+        'inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] font-medium',
+        BADGE_TONES[tone] ?? BADGE_TONES.default,
         className
       )}
       {...props}
-    />
+    >
+      {dot && <span className={cn('size-1.5 shrink-0 rounded-full', BADGE_DOTS[tone] ?? BADGE_DOTS.default)} />}
+      {children}
+    </span>
   );
 }
 
@@ -155,12 +620,13 @@ export function StatusBadge({ status, className }: { status?: string | null; cla
   if (!status) return <span className="text-muted-foreground">—</span>;
   const label = tStatuses.has(status) ? tStatuses(status) : statusLabel(status);
   return (
-    <Badge tone={STATUS_TONE[status] ?? 'default'} className={className}>
+    <Badge tone={STATUS_TONE[status] ?? 'default'} dot className={className}>
       {label}
     </Badge>
   );
 }
 
+/* ─────────────────────────── ALERTS & HEADERS & SECTIONS ─────────────────────────── */
 export function Alert({
   tone = 'info',
   title,
@@ -202,9 +668,9 @@ export function PageHeader({
 }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex min-w-0 items-center gap-3">
         {Icon && (
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary ring-1 ring-primary/15">
             <Icon className="size-5" />
           </span>
         )}
@@ -224,6 +690,7 @@ export function StatCard({
   hint,
   icon: Icon,
   tone = 'default',
+  trend,
   className,
 }: {
   label: string;
@@ -231,27 +698,45 @@ export function StatCard({
   hint?: string;
   icon?: React.ComponentType<{ className?: string }>;
   tone?: 'default' | 'success' | 'warning' | 'danger' | 'info' | 'gold';
+  trend?: { value: string; up?: boolean };
   className?: string;
 }) {
   const ring = {
-    default: 'bg-accent text-primary',
-    success: 'bg-success-soft text-success',
-    warning: 'bg-warning-soft text-warning',
-    danger: 'bg-danger-soft text-danger',
-    info: 'bg-info-soft text-info',
-    gold: 'bg-gold/15 text-gold-foreground',
+    default: 'bg-accent text-primary ring-primary/15',
+    success: 'bg-success-soft text-success ring-success/20',
+    warning: 'bg-warning-soft text-warning ring-warning/20',
+    danger: 'bg-danger-soft text-danger ring-danger/20',
+    info: 'bg-info-soft text-info ring-info/20',
+    gold: 'bg-gold/15 text-gold-foreground ring-gold/25',
   }[tone];
   return (
-    <Card className={cn('relative h-full overflow-hidden bg-gradient-to-b from-card to-muted/30 p-4 transition-all hover:border-primary/30', className)}>
+    <Card
+      className={cn(
+        'relative h-full overflow-hidden bg-gradient-to-b from-card to-muted/30 p-4 transition-all hover:border-primary/30',
+        className
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
         {Icon && (
-          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', ring)}>
+          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg ring-1', ring)}>
             <Icon className="size-4" />
           </span>
         )}
       </div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight tabular">{value}</div>
+      <div className="mt-2 flex items-baseline gap-2">
+        <div className="text-2xl font-semibold tracking-tight tabular">{value}</div>
+        {trend && (
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+              trend.up !== false ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'
+            )}
+          >
+            {trend.value}
+          </span>
+        )}
+      </div>
       {hint && <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{hint}</p>}
     </Card>
   );
@@ -262,24 +747,26 @@ export function Section({
   description,
   actions,
   children,
+  flush,
   className,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
+  flush?: boolean;
   className?: string;
 }) {
   return (
-    <Card className={cn('flex flex-col', className)}>
-      <CardHeader className="pb-2">
+    <Card className={cn('flex flex-col overflow-hidden', className)}>
+      <CardHeader className={cn('pb-3', flush && 'border-b border-border pb-3.5')}>
         <div>
           <CardTitle>{title}</CardTitle>
           {description && <CardDescription className="mt-0.5">{description}</CardDescription>}
         </div>
         {actions}
       </CardHeader>
-      <CardContent className="flex-1">{children}</CardContent>
+      {flush ? <div className="flex-1">{children}</div> : <CardContent className="flex-1">{children}</CardContent>}
     </Card>
   );
 }

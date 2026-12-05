@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     BAKONG_MERCHANT_ID: str = ""
     BAKONG_API_TOKEN: str = ""
     BAKONG_WEBHOOK_HMAC_SECRET: str = ""
+    CLAMAV_HOST: str = ""
+    CLAMAV_PORT: int = 3310
+    OIDC_ISSUER_URL: str = ""
+    OIDC_CLIENT_ID: str = ""
+    CAMINVOICE_API_URL: str = ""
+    CAMINVOICE_API_TOKEN: str = ""
 
 
 @lru_cache

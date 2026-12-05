@@ -66,6 +66,7 @@ export default function InventoryPage() {
   const { data: valuation } = useQuery({ queryKey: ['inv-valuation'], queryFn: () => apiFetch<{ total_valuation_base: string }>('/inventory/valuation') });
   const { data: lots } = useQuery({ queryKey: ['inv-lots'], queryFn: () => apiFetch<LotRow[]>('/inventory/lots') });
   const { data: reorder } = useQuery({ queryKey: ['inv-reorder'], queryFn: () => apiFetch<ReorderRow[]>('/inventory/reorder') });
+  const { data: reservations } = useQuery({ queryKey: ['inv-resv'], queryFn: () => apiFetch<Array<{ id: string; product_id: string; source_type: string; qty_reserved: string; status: string }>>('/inventory/reservations') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
   const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
 
@@ -203,6 +204,22 @@ export default function InventoryPage() {
             </CardContent>
           </Card>
         </div>
+
+        <Card>
+          <CardHeader><CardTitle>Active Stock Reservations ({reservations?.length || 0})</CardTitle></CardHeader>
+          <CardContent className="grid gap-2 sm:grid-cols-3 text-xs">
+            {(!reservations || reservations.length === 0) ? (
+              <p className="text-muted-foreground">No active stock reservations.</p>
+            ) : (
+              reservations.slice(0, 9).map((r) => (
+                <div key={r.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                  <span className="font-mono">{r.source_type}</span>
+                  <Badge tone="info">{r.qty_reserved} · {r.status}</Badge>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       </div>
     </ErpShell>
   );

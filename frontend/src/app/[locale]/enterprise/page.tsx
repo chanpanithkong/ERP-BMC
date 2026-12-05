@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, Input, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface WorkOrderRow {
@@ -17,6 +17,13 @@ interface WorkOrderRow {
   status: string;
 }
 
+interface BomRow {
+  id: string;
+  bom_code: string;
+  product_id: string;
+  output_qty: string;
+}
+
 interface ProjectRow {
   id: string;
   project_code: string;
@@ -25,16 +32,37 @@ interface ProjectRow {
   status: string;
 }
 
+interface TimesheetRow {
+  id: string;
+  project_id: string;
+  work_date: string;
+  hours: string;
+  hourly_bill_rate_base: string;
+  is_billable: boolean;
+  is_billed: boolean;
+}
+
 export default function EnterpriseOptionalPage() {
   const t = useTranslations('pages.enterprise');
   const qc = useQueryClient();
   const [prjName, setPrjName] = useState('');
   const [prjBudget, setPrjBudget] = useState('5000.0000');
+  const [tsProjId, setTsProjId] = useState('');
+  const [tsEmpId, setTsEmpId] = useState('');
+  const [tsHours, setTsHours] = useState('8.00');
+  const [tsRate, setTsRate] = useState('35.0000');
+  const [woBomId, setWoBomId] = useState('');
+  const [woWhId, setWoWhId] = useState('');
+  const [woQty, setWoQty] = useState('1.000000');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
   const { data: workOrders } = useQuery({ queryKey: ['mfg-wo'], queryFn: () => apiFetch<WorkOrderRow[]>('/mfg/work-orders') });
+  const { data: boms } = useQuery({ queryKey: ['mfg-boms'], queryFn: () => apiFetch<BomRow[]>('/mfg/boms') });
+  const { data: warehouses } = useQuery({ queryKey: ['wh-list-ent'], queryFn: () => apiFetch<Array<{ id: string; code: string }>>('/warehouse/warehouses') });
   const { data: projects } = useQuery({ queryKey: ['prj-list'], queryFn: () => apiFetch<ProjectRow[]>('/projects') });
+  const { data: timesheets } = useQuery({ queryKey: ['prj-ts'], queryFn: () => apiFetch<TimesheetRow[]>('/projects/timesheets') });
+  const { data: employees } = useQuery({ queryKey: ['hr-emps-ent'], queryFn: () => apiFetch<Array<{ id: string; emp_code: string; full_name_en: string }>>('/hr/employees') });
   const { data: assets } = useQuery({ queryKey: ['fam-list'], queryFn: () => apiFetch<Array<{ id: string }>>('/fixed-assets') });
 
   const createProject = useMutation({
@@ -56,12 +84,72 @@ export default function EnterpriseOptionalPage() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  const createWo = useMutation({
+    mutationFn: () =>
+      apiFetch<{ doc_no: string }>('/mfg/work-orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          bom_id: woBomId || boms?.[0]?.id,
+          warehouse_id: woWhId || warehouses?.[0]?.id,
+          planned_qty: woQty,
+          due_date: new Date().toISOString().slice(0, 10),
+        }),
+      }),
+    onSuccess: (d) => {
+      setErr('');
+      setMsg(`Work Order ${d.doc_no} created (DRAFT).`);
+      qc.invalidateQueries({ queryKey: ['mfg-wo'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const startWo = useMutation({
+    mutationFn: (id: string) => apiFetch(`/mfg/work-orders/${id}/start`, { method: 'POST' }),
+    onSuccess: () => {
+      setErr('');
+      setMsg('Work Order started (IN_PROGRESS).');
+      qc.invalidateQueries({ queryKey: ['mfg-wo'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
   const completeWo = useMutation({
     mutationFn: (id: string) => apiFetch(`/mfg/work-orders/${id}/complete`, { method: 'POST' }),
     onSuccess: () => {
       setErr('');
       setMsg('Work Order completed and WIP cost absorbed.');
       qc.invalidateQueries({ queryKey: ['mfg-wo'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const logTimesheet = useMutation({
+    mutationFn: () =>
+      apiFetch('/projects/timesheets', {
+        method: 'POST',
+        body: JSON.stringify({
+          project_id: tsProjId || projects?.[0]?.id,
+          employee_id: tsEmpId || employees?.[0]?.id,
+          work_date: new Date().toISOString().slice(0, 10),
+          hours: tsHours,
+          hourly_bill_rate_base: tsRate,
+          is_billable: true,
+        }),
+      }),
+    onSuccess: () => {
+      setErr('');
+      setMsg('Project timesheet logged.');
+      qc.invalidateQueries({ queryKey: ['prj-ts'] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const billProject = useMutation({
+    mutationFn: (id: string) => apiFetch<{ doc_no: string; billed_amount_base: string }>(`/projects/${id}/bill`, { method: 'POST' }),
+    onSuccess: (d) => {
+      setErr('');
+      setMsg(`Draft Sales Invoice ${d.doc_no} created ($${d.billed_amount_base}).`);
+      qc.invalidateQueries({ queryKey: ['prj-ts'] });
     },
     onError: (e: Error) => setErr(e.message),
   });
@@ -74,14 +162,26 @@ export default function EnterpriseOptionalPage() {
         {msg && <Alert tone="success">{msg}</Alert>}
 
         <div className="grid gap-4 md:grid-cols-3">
-          <StatCard icon={Factory} label={t('mfgTitle')} value={workOrders?.length || 0} hint={t('mfgCount')} tone="default" />
-          <StatCard icon={Briefcase} label={t('prjTitle')} value={projects?.length || 0} hint={t('prjCount')} tone="info" />
+          <StatCard icon={Factory} label={t('mfgTitle')} value={workOrders?.length || 0} hint={`${boms?.length || 0} BOMs`} tone="default" />
+          <StatCard icon={Briefcase} label={t('prjTitle')} value={projects?.length || 0} hint={`${timesheets?.length || 0} Timesheets`} tone="info" />
           <StatCard icon={Landmark} label={t('famTitle')} value={assets?.length || 0} hint={t('famCount')} tone="gold" />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="p-4 space-y-3">
             <h2 className="text-sm font-semibold">{t('mfgTitle')}</h2>
+            {!!boms?.length && !!warehouses?.length && (
+              <div className="grid gap-2 sm:grid-cols-4">
+                <NativeSelect value={woBomId || boms[0]?.id || ''} onChange={(e) => setWoBomId(e.target.value)}>
+                  {boms.map((b) => <option key={b.id} value={b.id}>{b.bom_code}</option>)}
+                </NativeSelect>
+                <NativeSelect value={woWhId || warehouses[0]?.id || ''} onChange={(e) => setWoWhId(e.target.value)}>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
+                </NativeSelect>
+                <Input value={woQty} onChange={(e) => setWoQty(e.target.value)} placeholder="Qty" />
+                <Button size="sm" onClick={() => createWo.mutate()} disabled={createWo.isPending}>+ New WO</Button>
+              </div>
+            )}
             <DataTable
               columns={[
                 { accessorKey: 'doc_no', header: 'WO No' },
@@ -91,10 +191,16 @@ export default function EnterpriseOptionalPage() {
                 {
                   id: 'act',
                   header: 'Action',
-                  cell: ({ row }) =>
-                    row.original.status !== 'COMPLETED' ? (
-                      <Button size="sm" variant="outline" onClick={() => completeWo.mutate(row.original.id)}>Complete</Button>
-                    ) : null,
+                  cell: ({ row }) => (
+                    <div className="flex gap-1.5">
+                      {row.original.status === 'DRAFT' && (
+                        <Button size="sm" variant="secondary" onClick={() => startWo.mutate(row.original.id)}>Start</Button>
+                      )}
+                      {row.original.status !== 'COMPLETED' && (
+                        <Button size="sm" variant="outline" onClick={() => completeWo.mutate(row.original.id)}>Complete</Button>
+                      )}
+                    </div>
+                  ),
                 },
               ]}
               data={workOrders || []}
@@ -114,11 +220,47 @@ export default function EnterpriseOptionalPage() {
                 { accessorKey: 'name_en', header: 'Project Name' },
                 { accessorKey: 'budget_base', header: 'Budget ($)' },
                 { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+                {
+                  id: 'bill',
+                  header: 'Billing',
+                  cell: ({ row }) => (
+                    <Button size="sm" variant="outline" onClick={() => billProject.mutate(row.original.id)}>
+                      Bill Hours
+                    </Button>
+                  ),
+                },
               ]}
               data={projects || []}
             />
           </Card>
         </div>
+
+        <Card className="p-4 space-y-3">
+          <h2 className="text-sm font-semibold">Project Timesheets (M12 FR-126)</h2>
+          <div className="grid gap-2 sm:grid-cols-5">
+            <NativeSelect value={tsProjId || projects?.[0]?.id || ''} onChange={(e) => setTsProjId(e.target.value)}>
+              {projects?.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.name_en}</option>)}
+            </NativeSelect>
+            <NativeSelect value={tsEmpId || employees?.[0]?.id || ''} onChange={(e) => setTsEmpId(e.target.value)}>
+              {employees?.map((e) => <option key={e.id} value={e.id}>{e.emp_code} — {e.full_name_en}</option>)}
+            </NativeSelect>
+            <Input value={tsHours} onChange={(e) => setTsHours(e.target.value)} placeholder="Hours" />
+            <Input value={tsRate} onChange={(e) => setTsRate(e.target.value)} placeholder="Rate ($/hr)" />
+            <Button onClick={() => logTimesheet.mutate()} disabled={!projects?.length || !employees?.length || logTimesheet.isPending}>
+              + Log Timesheet
+            </Button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+            {(timesheets || []).slice(0, 9).map((ts) => (
+              <div key={ts.id} className="flex items-center justify-between rounded border px-3 py-2">
+                <div>
+                  <p className="font-mono font-medium">{ts.work_date} · {ts.hours}h @ ${ts.hourly_bill_rate_base}/hr</p>
+                </div>
+                <Badge tone={ts.is_billed ? 'success' : 'warning'}>{ts.is_billed ? 'BILLED' : 'UNBILLED'}</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
       </div>
     </ErpShell>
   );

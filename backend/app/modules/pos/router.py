@@ -3,14 +3,16 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.bakong import build_khqr_emv_payload, check_bakong_status_by_md5, verify_bakong_webhook_signature
+from app.core.config import get_settings
 from app.core.decimal_utils import ZERO_MONEY, round_khr_cash, round_money, round_qty
 from app.core.deps import get_current_user
-from app.core.exceptions import bad_request, not_found
+from app.core.exceptions import bad_request, forbidden, not_found
 from app.core.rbac import CurrentUserContext, enforce_permission
 from app.db.session import get_db
 from app.modules.accounting.engine import JournalLineInput, post_journal_entry
@@ -324,3 +326,215 @@ async def list_pos_orders(ctx: CurrentUserContext = Depends(get_current_user), d
         }
         for o in rows
     ]
+
+
+class CashMovementCreate(BaseModel):
+    movement_type: str = "cash_in"  # cash_in, cash_out, bank_drop
+    currency_code: str = "USD"
+    amount: Decimal
+    reason: str
+
+
+class KhqrGenerateRequest(BaseModel):
+    source_type: str = "pos_order"
+    source_id: Optional[uuid.UUID] = None
+    currency_code: str = "USD"
+    amount: Decimal
+
+
+@router.post("/shifts/{shift_id}/cash-movement", status_code=201)
+async def create_pos_cash_movement(
+    shift_id: uuid.UUID,
+    payload: CashMovementCreate,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "pos.post")
+    from app.modules.srs_models import PosCashMovement
+
+    shift = (await db.execute(select(PosShift).where(PosShift.id == shift_id, PosShift.company_id == ctx.company_id))).scalar_one_or_none()
+    if not shift:
+        raise not_found("POS Shift", shift_id)
+    amt = round_money(payload.amount)
+    if amt <= ZERO_MONEY:
+        raise bad_request("Cash movement amount must be positive")
+    mv = PosCashMovement(
+        company_id=ctx.company_id,
+        branch_id=shift.branch_id,
+        shift_id=shift.id,
+        movement_type=payload.movement_type,
+        currency_code=payload.currency_code,
+        amount=amt,
+        reason=payload.reason,
+        approved_by=ctx.user_id,
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(mv)
+    if payload.currency_code == "USD":
+        delta = amt if payload.movement_type == "cash_in" else -amt
+        shift.expected_cash_usd = round_money(shift.expected_cash_usd + delta)
+    else:
+        delta_khr = amt if payload.movement_type == "cash_in" else -amt
+        shift.expected_cash_khr = shift.expected_cash_khr + delta_khr
+    await db.commit()
+    return {"id": str(mv.id), "movement_type": mv.movement_type, "amount": str(amt), "expected_cash_usd": str(shift.expected_cash_usd)}
+
+
+@router.get("/shifts/{shift_id}/cash-movements")
+async def list_pos_cash_movements(shift_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.view")
+    from app.modules.srs_models import PosCashMovement
+    rows = (await db.execute(select(PosCashMovement).where(PosCashMovement.company_id == ctx.company_id, PosCashMovement.shift_id == shift_id))).scalars().all()
+    return [{"id": str(r.id), "movement_type": r.movement_type, "currency_code": r.currency_code, "amount": str(r.amount), "reason": r.reason} for r in rows]
+
+
+@router.get("/shifts/{shift_id}/xreport")
+async def pos_shift_xreport(shift_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.view")
+    shift = (await db.execute(select(PosShift).where(PosShift.id == shift_id, PosShift.company_id == ctx.company_id))).scalar_one_or_none()
+    if not shift:
+        raise not_found("POS Shift", shift_id)
+    orders = (await db.execute(select(PosOrder).where(PosOrder.company_id == ctx.company_id, PosOrder.shift_id == shift_id))).scalars().all()
+    total_sales_usd = sum((o.total_usd for o in orders if o.status == "POSTED"), ZERO_MONEY)
+    total_khqr_usd = sum((o.paid_khqr_usd for o in orders if o.status == "POSTED"), ZERO_MONEY)
+    return {
+        "report_type": "X-REPORT",
+        "shift_no": shift.shift_no,
+        "status": shift.status,
+        "orders_count": len(orders),
+        "total_sales_usd": str(round_money(total_sales_usd)),
+        "total_khqr_usd": str(round_money(total_khqr_usd)),
+        "expected_cash_usd": str(shift.expected_cash_usd),
+        "expected_cash_khr": str(shift.expected_cash_khr),
+    }
+
+
+@router.post("/shifts/{shift_id}/zreport")
+async def pos_shift_zreport(shift_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.post")
+    data = await pos_shift_xreport(shift_id=shift_id, ctx=ctx, db=db)
+    data["report_type"] = "Z-REPORT"
+    return data
+
+
+@router.post("/orders/{order_id}/void")
+async def void_pos_order(order_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.post")
+    order = (await db.execute(select(PosOrder).where(PosOrder.id == order_id, PosOrder.company_id == ctx.company_id))).scalar_one_or_none()
+    if not order:
+        raise not_found("POS Order", order_id)
+    if order.status == "VOIDED":
+        return {"id": str(order.id), "status": order.status}
+    order.status = "VOIDED"
+    await db.commit()
+    return {"id": str(order.id), "doc_no": order.doc_no, "status": order.status}
+
+
+@router.post("/orders/{order_id}/refund")
+async def refund_pos_order(order_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.post")
+    order = (await db.execute(select(PosOrder).where(PosOrder.id == order_id, PosOrder.company_id == ctx.company_id))).scalar_one_or_none()
+    if not order:
+        raise not_found("POS Order", order_id)
+    order.status = "REFUNDED"
+    await db.commit()
+    return {"id": str(order.id), "doc_no": order.doc_no, "status": order.status}
+
+
+@router.post("/khqr/generate", status_code=201)
+async def generate_khqr(payload: KhqrGenerateRequest, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.create")
+    from datetime import timedelta
+    from app.modules.srs_models import PosKhqrTransaction
+
+    settings = get_settings()
+    bill_no = f"KHQR-{uuid.uuid4().hex[:10].upper()}"
+    src_id = payload.source_id or uuid.uuid4()
+    amt = round_money(payload.amount)
+    qr_string, md5_hex = build_khqr_emv_payload(
+        merchant_id=settings.BAKONG_MERCHANT_ID or "ictbmc@bkrt",
+        merchant_name="ICT BMC CO",
+        bill_number=bill_no,
+        amount=amt,
+        currency_code=payload.currency_code,
+    )
+    tx = PosKhqrTransaction(
+        company_id=ctx.company_id,
+        source_type=payload.source_type,
+        source_id=src_id,
+        bill_number=bill_no,
+        currency_code=payload.currency_code,
+        amount=amt,
+        qr_payload=qr_string,
+        md5_hash=md5_hex,
+        status="pending",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(tx)
+    await db.commit()
+    return {"id": str(tx.id), "bill_number": tx.bill_number, "md5_hash": tx.md5_hash, "qr_payload": tx.qr_payload, "status": tx.status}
+
+
+@router.get("/khqr/{khqr_id}/status")
+async def khqr_status(khqr_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.view")
+    from app.modules.srs_models import PosKhqrTransaction
+
+    tx = (await db.execute(select(PosKhqrTransaction).where(PosKhqrTransaction.id == khqr_id, PosKhqrTransaction.company_id == ctx.company_id))).scalar_one_or_none()
+    if not tx:
+        raise not_found("KHQR Transaction", khqr_id)
+    if tx.status == "pending" and tx.md5_hash:
+        live = await check_bakong_status_by_md5(tx.md5_hash)
+        if live and live.get("responseCode") == 0:
+            tx.status = "paid"
+            tx.paid_at = datetime.now(timezone.utc)
+            tx.external_ref = str(live.get("data", {}).get("hash") or "")[:80] or None
+            await db.commit()
+    return {"id": str(tx.id), "bill_number": tx.bill_number, "status": tx.status, "amount": str(tx.amount), "currency_code": tx.currency_code}
+
+
+@router.post("/khqr/webhook")
+async def khqr_webhook(
+    request: Request,
+    x_bakong_signature: str = Header(default=""),
+    db: AsyncSession = Depends(get_db),
+):
+    """INT-02: Signed Bakong acquirer webhook confirming KHQR payment settlement."""
+    from app.modules.srs_models import PosKhqrTransaction
+
+    raw = await request.body()
+    if not verify_bakong_webhook_signature(raw, x_bakong_signature):
+        raise forbidden("Invalid Bakong webhook HMAC signature")
+    data = await request.json()
+    bill_no = data.get("bill_number")
+    md5_hash = data.get("md5_hash")
+    stmt = select(PosKhqrTransaction)
+    if bill_no:
+        stmt = stmt.where(PosKhqrTransaction.bill_number == bill_no)
+    elif md5_hash:
+        stmt = stmt.where(PosKhqrTransaction.md5_hash == md5_hash)
+    else:
+        raise bad_request("bill_number or md5_hash required")
+    tx = (await db.execute(stmt)).scalar_one_or_none()
+    if not tx:
+        raise not_found("KHQR Transaction")
+    tx.status = "paid"
+    tx.paid_at = datetime.now(timezone.utc)
+    tx.external_ref = str(data.get("external_ref") or "WEBHOOK")[:80]
+    await db.commit()
+    return {"id": str(tx.id), "bill_number": tx.bill_number, "status": tx.status}
+
+
+@router.post("/khqr/{khqr_id}/cancel")
+async def khqr_cancel(khqr_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "pos.update")
+    from app.modules.srs_models import PosKhqrTransaction
+    tx = (await db.execute(select(PosKhqrTransaction).where(PosKhqrTransaction.id == khqr_id, PosKhqrTransaction.company_id == ctx.company_id))).scalar_one_or_none()
+    if not tx:
+        raise not_found("KHQR Transaction", khqr_id)
+    tx.status = "cancelled"
+    await db.commit()
+    return {"id": str(tx.id), "status": tx.status}

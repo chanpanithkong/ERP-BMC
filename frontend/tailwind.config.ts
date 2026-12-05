@@ -1,88 +1,90 @@
-import type { Config } from "tailwindcss";
+import type { Config } from 'tailwindcss';
 
 const config: Config = {
-  darkMode: ["class", '[data-theme="dark"]'],
+  darkMode: ['class', '[data-theme="dark"]'],
   content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
+    './src/components/**/*.{js,ts,jsx,tsx,mdx}',
+    './src/app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "var(--font-khmer)", "Noto Sans Khmer", "Battambang", "system-ui", "sans-serif"],
-        khmer: ["var(--font-khmer)", "Noto Sans Khmer", "Battambang", "sans-serif"],
+        sans: ['var(--font-geist-sans)', 'var(--font-khmer)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-geist-mono)', 'ui-monospace', 'monospace'],
+        khmer: ['var(--font-khmer)', 'Kantumruy Pro', 'Battambang', 'sans-serif'],
       },
       colors: {
-        border: "var(--border)",
-        input: "var(--input)",
-        ring: "var(--ring)",
-        background: "var(--background)",
-        foreground: "var(--foreground)",
-        primary: {
-          DEFAULT: "var(--primary)",
-          foreground: "var(--primary-foreground)",
-        },
-        secondary: {
-          DEFAULT: "var(--secondary)",
-          foreground: "var(--secondary-foreground)",
-        },
-        muted: {
-          DEFAULT: "var(--muted)",
-          foreground: "var(--muted-foreground)",
-        },
-        accent: {
-          DEFAULT: "var(--accent)",
-          foreground: "var(--accent-foreground)",
+        background: 'oklch(var(--background-ch) / <alpha-value>)',
+        foreground: 'oklch(var(--foreground-ch) / <alpha-value>)',
+        card: {
+          DEFAULT: 'oklch(var(--card-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--card-foreground-ch) / <alpha-value>)',
         },
         popover: {
-          DEFAULT: "var(--popover)",
-          foreground: "var(--popover-foreground)",
+          DEFAULT: 'oklch(var(--popover-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--popover-foreground-ch) / <alpha-value>)',
         },
-        card: {
-          DEFAULT: "var(--card)",
-          foreground: "var(--card-foreground)",
+        primary: {
+          DEFAULT: 'oklch(var(--primary-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--primary-foreground-ch) / <alpha-value>)',
+        },
+        secondary: {
+          DEFAULT: 'oklch(var(--secondary-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--secondary-foreground-ch) / <alpha-value>)',
+        },
+        muted: {
+          DEFAULT: 'oklch(var(--muted-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--muted-foreground-ch) / <alpha-value>)',
+        },
+        accent: {
+          DEFAULT: 'oklch(var(--accent-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--accent-foreground-ch) / <alpha-value>)',
         },
         gold: {
-          DEFAULT: "var(--gold)",
-          foreground: "var(--gold-foreground)",
+          DEFAULT: 'oklch(var(--gold-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--gold-foreground-ch) / <alpha-value>)',
         },
-        destructive: "var(--destructive)",
+        destructive: 'oklch(var(--destructive-ch) / <alpha-value>)',
+        border: 'oklch(var(--border-ch) / <alpha-value>)',
+        input: 'oklch(var(--input-ch) / <alpha-value>)',
+        ring: 'oklch(var(--ring-ch) / <alpha-value>)',
         success: {
-          DEFAULT: "var(--success)",
-          soft: "var(--success-soft)",
+          DEFAULT: 'oklch(var(--success-ch) / <alpha-value>)',
+          soft: 'oklch(var(--success-soft-ch) / <alpha-value>)',
         },
         warning: {
-          DEFAULT: "var(--warning)",
-          soft: "var(--warning-soft)",
+          DEFAULT: 'oklch(var(--warning-ch) / <alpha-value>)',
+          soft: 'oklch(var(--warning-soft-ch) / <alpha-value>)',
         },
         info: {
-          DEFAULT: "var(--info)",
-          soft: "var(--info-soft)",
+          DEFAULT: 'oklch(var(--info-ch) / <alpha-value>)',
+          soft: 'oklch(var(--info-soft-ch) / <alpha-value>)',
         },
         danger: {
-          DEFAULT: "var(--danger)",
-          soft: "var(--danger-soft)",
+          DEFAULT: 'oklch(var(--danger-ch) / <alpha-value>)',
+          soft: 'oklch(var(--danger-soft-ch) / <alpha-value>)',
         },
         sidebar: {
-          DEFAULT: "var(--sidebar)",
-          foreground: "var(--sidebar-foreground)",
-          primary: "var(--sidebar-primary)",
-          "primary-foreground": "var(--sidebar-primary-foreground)",
-          accent: "var(--sidebar-accent)",
-          "accent-foreground": "var(--sidebar-accent-foreground)",
-          border: "var(--sidebar-border)",
+          DEFAULT: 'oklch(var(--sidebar-ch) / <alpha-value>)',
+          foreground: 'oklch(var(--sidebar-foreground-ch) / <alpha-value>)',
+          primary: 'oklch(var(--sidebar-primary-ch) / <alpha-value>)',
+          'primary-foreground': 'oklch(var(--sidebar-primary-foreground-ch) / <alpha-value>)',
+          accent: 'oklch(var(--sidebar-accent-ch) / <alpha-value>)',
+          'accent-foreground': 'oklch(var(--sidebar-accent-foreground-ch) / <alpha-value>)',
+          border: 'oklch(var(--sidebar-border-ch) / <alpha-value>)',
         },
       },
       borderRadius: {
-        sm: "calc(var(--radius) * 0.6)",
-        md: "calc(var(--radius) * 0.8)",
-        lg: "var(--radius)",
-        xl: "calc(var(--radius) * 1.4)",
-        "2xl": "calc(var(--radius) * 1.8)",
+        sm: 'calc(var(--radius) * 0.6)',
+        md: 'calc(var(--radius) * 0.8)',
+        lg: 'var(--radius)',
+        xl: 'calc(var(--radius) * 1.4)',
+        '2xl': 'calc(var(--radius) * 1.8)',
       },
     },
   },
   plugins: [],
 };
+
 export default config;
