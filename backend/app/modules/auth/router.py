@@ -365,6 +365,88 @@ async def mfa_activate(
     return {"mfa_enabled": True}
 
 
+@router.get("/sessions")
+async def list_my_sessions(
+    sme_erp_refresh: Optional[str] = Cookie(default=None),
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """FR-017: List active & recent refresh sessions for the authenticated user."""
+    cur_hash = hash_token(sme_erp_refresh) if sme_erp_refresh else None
+    res = await db.execute(
+        select(AuthRefreshSession)
+        .where(AuthRefreshSession.user_id == ctx.user_id)
+        .order_by(AuthRefreshSession.created_at.desc())
+        .limit(25)
+    )
+    rows = res.scalars().all()
+    return [
+        {
+            "id": str(s.id),
+            "ip_address": s.ip_address or "—",
+            "user_agent": s.user_agent or "—",
+            "created_at": s.created_at.isoformat(),
+            "expires_at": s.expires_at.isoformat(),
+            "revoked_at": s.revoked_at.isoformat() if s.revoked_at else None,
+            "is_current": bool(cur_hash and s.token_hash == cur_hash),
+        }
+        for s in rows
+    ]
+
+
+@router.delete("/sessions/{session_id}")
+async def revoke_my_session(
+    session_id: uuid.UUID,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """FR-017: Revoke a specific refresh session belonging to the authenticated user."""
+    sess = (
+        await db.execute(
+            select(AuthRefreshSession).where(
+                AuthRefreshSession.id == session_id,
+                AuthRefreshSession.user_id == ctx.user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not sess:
+        raise not_found("Session", session_id)
+    if sess.revoked_at is None:
+        sess.revoked_at = datetime.now(timezone.utc)
+        await db.commit()
+    return {"id": str(session_id), "status": "revoked"}
+
+
+@router.get("/login-history")
+async def list_my_login_history(
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """FR-017 / FR-019: View recent authentication events for the authenticated user."""
+    from app.modules.admin.models import SysAuditLog
+
+    res = await db.execute(
+        select(SysAuditLog)
+        .where(
+            SysAuditLog.company_id == ctx.company_id,
+            SysAuditLog.actor_id == ctx.user_id,
+            SysAuditLog.action.in_(["LOGIN_SUCCESS", "LOGIN_FAILED", "PASSWORD_CHANGED"]),
+        )
+        .order_by(SysAuditLog.created_at.desc())
+        .limit(25)
+    )
+    return [
+        {
+            "id": str(l.id),
+            "action": l.action,
+            "ip_address": l.ip_address or "—",
+            "user_agent": l.user_agent or "—",
+            "created_at": l.created_at.isoformat(),
+        }
+        for l in res.scalars().all()
+    ]
+
+
 @router.get("/users")
 async def list_users(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "auth.view")

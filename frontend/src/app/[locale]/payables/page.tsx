@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { CreditCard } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -24,6 +24,7 @@ interface ApBill {
 
 export default function PayablesPage() {
   const t = useTranslations('pages.payables');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const [bankId, setBankId] = useState('');
   const [msg, setMsg] = useState('');
@@ -57,20 +58,20 @@ export default function PayablesPage() {
   });
 
   const cols: ColumnDef<ApBill>[] = [
-    { accessorKey: 'doc_no', header: 'Bill No' },
-    { accessorKey: 'bill_date', header: 'Bill Date' },
-    { accessorKey: 'due_date', header: 'Due Date' },
-    { accessorKey: 'total_amount_base', header: 'Total ($)' },
-    { accessorKey: 'balance_due_txn', header: 'Balance Due' },
-    { accessorKey: 'match_status', header: '3-Way Match', cell: ({ row }) => <StatusBadge status={row.original.match_status} /> },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'doc_no', header: isKm ? 'លេខវិក្កយបត្រ' : 'Bill No' },
+    { accessorKey: 'bill_date', header: isKm ? 'កាលបរិច្ឆេទ' : 'Bill Date' },
+    { accessorKey: 'due_date', header: isKm ? 'ថ្ងៃផុតកំណត់' : 'Due Date' },
+    { accessorKey: 'total_amount_base', header: isKm ? 'សរុប ($)' : 'Total ($)' },
+    { accessorKey: 'balance_due_txn', header: isKm ? 'នៅជំពាក់' : 'Balance Due' },
+    { accessorKey: 'match_status', header: isKm ? 'ផ្ទៀងផ្ទាត់ ៣ ផ្លូវ' : '3-Way Match', cell: ({ row }) => <StatusBadge status={row.original.match_status} /> },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'act',
-      header: 'Action',
+      header: isKm ? 'សកម្មភាព' : 'Action',
       cell: ({ row }) =>
         (row.original.status === 'POSTED' || row.original.status === 'PARTIALLY_PAID') && Number(row.original.balance_due_txn) > 0 ? (
           <Button size="sm" variant="secondary" disabled={!banks?.length || payBill.isPending} onClick={() => payBill.mutate(row.original)}>
-            Pay Bill
+            {isKm ? 'ទូទាត់វិក្កយបត្រ' : 'Pay Bill'}
           </Button>
         ) : null,
     },
@@ -94,8 +95,8 @@ export default function PayablesPage() {
         {err && <Alert tone="danger">{err}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
         <Card>
-          <CardHeader><CardTitle>Supplier Bills & Aging</CardTitle></CardHeader>
-          <CardContent><DataTable data={bills || []} columns={cols} searchPlaceholder="Search supplier bills..." /></CardContent>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'វិក្កយបត្រអ្នកផ្គត់ផ្គង់ និងអាយុកាលបំណុល' : 'Supplier Bills & Aging'}</CardTitle></CardHeader>
+          <CardContent><DataTable data={bills || []} columns={cols} searchPlaceholder={isKm ? 'ស្វែងរកវិក្កយបត្រអ្នកផ្គត់ផ្គង់...' : 'Search supplier bills...'} /></CardContent>
         </Card>
       </div>
     </ErpShell>

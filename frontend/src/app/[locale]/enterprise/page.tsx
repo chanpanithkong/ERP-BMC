@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Briefcase, Cpu, Factory, Landmark } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -44,6 +44,7 @@ interface TimesheetRow {
 
 export default function EnterpriseOptionalPage() {
   const t = useTranslations('pages.enterprise');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const [prjName, setPrjName] = useState('');
   const [prjBudget, setPrjBudget] = useState('5000.0000');
@@ -162,8 +163,8 @@ export default function EnterpriseOptionalPage() {
         {msg && <Alert tone="success">{msg}</Alert>}
 
         <div className="grid gap-4 md:grid-cols-3">
-          <StatCard icon={Factory} label={t('mfgTitle')} value={workOrders?.length || 0} hint={`${boms?.length || 0} BOMs`} tone="default" />
-          <StatCard icon={Briefcase} label={t('prjTitle')} value={projects?.length || 0} hint={`${timesheets?.length || 0} Timesheets`} tone="info" />
+          <StatCard icon={Factory} label={t('mfgTitle')} value={workOrders?.length || 0} hint={`${boms?.length || 0} ${isKm ? 'រូបមន្ត BOM' : 'BOMs'}`} tone="default" />
+          <StatCard icon={Briefcase} label={t('prjTitle')} value={projects?.length || 0} hint={`${timesheets?.length || 0} ${isKm ? 'តារាងម៉ោងការងារ' : 'Timesheets'}`} tone="info" />
           <StatCard icon={Landmark} label={t('famTitle')} value={assets?.length || 0} hint={t('famCount')} tone="gold" />
         </div>
 
@@ -178,26 +179,26 @@ export default function EnterpriseOptionalPage() {
                 <NativeSelect value={woWhId || warehouses[0]?.id || ''} onChange={(e) => setWoWhId(e.target.value)}>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
                 </NativeSelect>
-                <Input value={woQty} onChange={(e) => setWoQty(e.target.value)} placeholder="Qty" />
-                <Button size="sm" onClick={() => createWo.mutate()} disabled={createWo.isPending}>+ New WO</Button>
+                <Input value={woQty} onChange={(e) => setWoQty(e.target.value)} placeholder={isKm ? 'បរិមាណ' : 'Qty'} />
+                <Button size="sm" onClick={() => createWo.mutate()} disabled={createWo.isPending}>{isKm ? '+ បង្កើត WO' : '+ New WO'}</Button>
               </div>
             )}
             <DataTable
               columns={[
-                { accessorKey: 'doc_no', header: 'WO No' },
-                { accessorKey: 'planned_qty', header: 'Planned Qty' },
-                { accessorKey: 'completed_qty', header: 'Completed Qty' },
-                { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+                { accessorKey: 'doc_no', header: isKm ? 'លេខ WO' : 'WO No' },
+                { accessorKey: 'planned_qty', header: isKm ? 'ផែនការ' : 'Planned Qty' },
+                { accessorKey: 'completed_qty', header: isKm ? 'សម្រេចបាន' : 'Completed Qty' },
+                { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
                 {
                   id: 'act',
-                  header: 'Action',
+                  header: isKm ? 'សកម្មភាព' : 'Action',
                   cell: ({ row }) => (
                     <div className="flex gap-1.5">
                       {row.original.status === 'DRAFT' && (
-                        <Button size="sm" variant="secondary" onClick={() => startWo.mutate(row.original.id)}>Start</Button>
+                        <Button size="sm" variant="secondary" onClick={() => startWo.mutate(row.original.id)}>{isKm ? 'ចាប់ផ្តើម' : 'Start'}</Button>
                       )}
                       {row.original.status !== 'COMPLETED' && (
-                        <Button size="sm" variant="outline" onClick={() => completeWo.mutate(row.original.id)}>Complete</Button>
+                        <Button size="sm" variant="outline" onClick={() => completeWo.mutate(row.original.id)}>{isKm ? 'បញ្ចប់' : 'Complete'}</Button>
                       )}
                     </div>
                   ),
@@ -210,22 +211,22 @@ export default function EnterpriseOptionalPage() {
           <Card className="p-4 space-y-3">
             <h2 className="text-sm font-semibold">{t('prjTitle')}</h2>
             <div className="grid gap-2 sm:grid-cols-3">
-              <Input value={prjName} onChange={(e) => setPrjName(e.target.value)} placeholder="Project Name" />
-              <Input value={prjBudget} onChange={(e) => setPrjBudget(e.target.value)} placeholder="Budget ($)" />
-              <Button onClick={() => createProject.mutate()} disabled={!prjName || createProject.isPending}>+ Add Project</Button>
+              <Input value={prjName} onChange={(e) => setPrjName(e.target.value)} placeholder={isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} />
+              <Input value={prjBudget} onChange={(e) => setPrjBudget(e.target.value)} placeholder={isKm ? 'ថវិកា ($)' : 'Budget ($)'} />
+              <Button onClick={() => createProject.mutate()} disabled={!prjName || createProject.isPending}>{isKm ? '+ បន្ថែមគម្រោង' : '+ Add Project'}</Button>
             </div>
             <DataTable
               columns={[
-                { accessorKey: 'project_code', header: 'Code' },
-                { accessorKey: 'name_en', header: 'Project Name' },
-                { accessorKey: 'budget_base', header: 'Budget ($)' },
-                { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+                { accessorKey: 'project_code', header: isKm ? 'កូដ' : 'Code' },
+                { accessorKey: 'name_en', header: isKm ? 'ឈ្មោះគម្រោង' : 'Project Name' },
+                { accessorKey: 'budget_base', header: isKm ? 'ថវិកា ($)' : 'Budget ($)' },
+                { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
                 {
                   id: 'bill',
-                  header: 'Billing',
+                  header: isKm ? 'ចេញវិក្កយបត្រ' : 'Billing',
                   cell: ({ row }) => (
                     <Button size="sm" variant="outline" onClick={() => billProject.mutate(row.original.id)}>
-                      Bill Hours
+                      {isKm ? 'គិតថ្លៃម៉ោង' : 'Bill Hours'}
                     </Button>
                   ),
                 },
@@ -236,7 +237,7 @@ export default function EnterpriseOptionalPage() {
         </div>
 
         <Card className="p-4 space-y-3">
-          <h2 className="text-sm font-semibold">Project Timesheets (M12 FR-126)</h2>
+          <h2 className="text-sm font-semibold khmer-safe">{isKm ? 'តារាងម៉ោងការងារគម្រោង (M12 FR-126)' : 'Project Timesheets (M12 FR-126)'}</h2>
           <div className="grid gap-2 sm:grid-cols-5">
             <NativeSelect value={tsProjId || projects?.[0]?.id || ''} onChange={(e) => setTsProjId(e.target.value)}>
               {projects?.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.name_en}</option>)}
@@ -244,10 +245,10 @@ export default function EnterpriseOptionalPage() {
             <NativeSelect value={tsEmpId || employees?.[0]?.id || ''} onChange={(e) => setTsEmpId(e.target.value)}>
               {employees?.map((e) => <option key={e.id} value={e.id}>{e.emp_code} — {e.full_name_en}</option>)}
             </NativeSelect>
-            <Input value={tsHours} onChange={(e) => setTsHours(e.target.value)} placeholder="Hours" />
-            <Input value={tsRate} onChange={(e) => setTsRate(e.target.value)} placeholder="Rate ($/hr)" />
+            <Input value={tsHours} onChange={(e) => setTsHours(e.target.value)} placeholder={isKm ? 'ម៉ោង' : 'Hours'} />
+            <Input value={tsRate} onChange={(e) => setTsRate(e.target.value)} placeholder={isKm ? 'អត្រា ($/ម៉ោង)' : 'Rate ($/hr)'} />
             <Button onClick={() => logTimesheet.mutate()} disabled={!projects?.length || !employees?.length || logTimesheet.isPending}>
-              + Log Timesheet
+              {isKm ? '+ កត់ត្រាម៉ោង' : '+ Log Timesheet'}
             </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">

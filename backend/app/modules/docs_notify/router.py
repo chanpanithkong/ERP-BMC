@@ -9,7 +9,7 @@ from app.core.clamav import scan_bytes_for_malware
 from app.core.deps import get_current_user
 from app.core.exceptions import bad_request, not_found
 from app.core.rbac import CurrentUserContext, enforce_permission
-from app.core.storage import get_object_bytes, put_object_bytes
+from app.core.storage import get_object_bytes, get_presigned_download_url, put_object_bytes
 from app.db.session import get_db
 from app.modules.docs_notify.models import DmsDocument, NtfNotification
 from app.modules.org.models import OrgCompany
@@ -249,6 +249,40 @@ async def pos_receipt_pdf(
     return await render_appendix_k_document_pdf(template_type="pos-receipt", doc_id=order_id, reprint=reprint, ctx=ctx, db=db)
 
 
+_ALLOWED_UPLOAD_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".pdf", ".csv", ".txt"}
+
+
+def _matches_magic_bytes(ext: str, data: bytes) -> bool:
+    """SEC-004: Verify binary header signature matches declared filename extension."""
+    e = ext.lower()
+    if e in (".jpg", ".jpeg"):
+        return data.startswith(b"\xff\xd8\xff")
+    if e == ".png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if e == ".webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if e == ".pdf":
+        return data.lstrip().startswith(b"%PDF-")
+    if e in (".csv", ".txt"):
+        if b"\x00" in data[:1024]:
+            return False
+        try:
+            data.decode("utf-8")
+            return True
+        except UnicodeDecodeError:
+            return False
+    return False
+
+
+def _sign_local_attachment_token(attachment_id: str, exp: int) -> str:
+    import hashlib
+    import hmac
+    from app.core.config import get_settings
+
+    msg = f"{attachment_id}:{exp}".encode("utf-8")
+    return hmac.new(get_settings().JWT_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
 @router.post("/attachments/upload", status_code=201)
 async def upload_attachment_binary(
     entity_type: str = Form(...),
@@ -257,13 +291,21 @@ async def upload_attachment_binary(
     ctx: CurrentUserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """SEC-21 / M23: Store binary attachment in MinIO S3 (or local fallback) and record DmsDocument."""
+    """SEC-004 / SEC-21 / M23: Magic-byte signature check + ClamAV scan + MinIO/local storage."""
+    from pathlib import Path
+
     enforce_permission(ctx, "docs.create")
     raw = await file.read()
+    safe_name = (file.filename or "attachment.bin").replace("/", "_").replace("\\", "_")
+    ext = Path(safe_name).suffix.lower()
+    if ext not in _ALLOWED_UPLOAD_EXTS or not _matches_magic_bytes(ext, raw):
+        raise bad_request(
+            f"File binary signature does not match extension '{ext or 'none'}'",
+            code="ERR_INVALID_FILE_SIGNATURE",
+        )
     is_clean, scan_detail = await scan_bytes_for_malware(raw)
     if not is_clean:
         raise bad_request(f"Malware detected in attachment: {scan_detail}", code="VIRUS_DETECTED")
-    safe_name = (file.filename or "attachment.bin").replace("/", "_").replace("\\", "_")
     obj_key = f"{ctx.company_id}/{entity_type}/{entity_id}/{uuid.uuid4().hex[:8]}-{safe_name}"
     storage_uri = put_object_bytes(obj_key, raw, content_type=file.content_type or "application/octet-stream")
     doc = DmsDocument(
@@ -280,6 +322,63 @@ async def upload_attachment_binary(
     db.add(doc)
     await db.commit()
     return {"id": str(doc.id), "file_name": doc.file_name, "size_bytes": doc.size_bytes, "object_key": doc.object_key, "storage_uri": storage_uri}
+
+
+@router.get("/attachments/{attachment_id}/presigned")
+async def get_attachment_presigned_url(
+    attachment_id: uuid.UUID,
+    expires_seconds: int = 900,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """SEC-005: Return 15-minute (900s) SigV4 MinIO presigned download URL or HMAC signed fallback."""
+    import time
+
+    enforce_permission(ctx, "docs.view")
+    ttl = max(60, min(expires_seconds, 900))
+    doc = (await db.execute(select(DmsDocument).where(DmsDocument.id == attachment_id, DmsDocument.company_id == ctx.company_id))).scalar_one_or_none()
+    if not doc:
+        raise not_found("Attachment", attachment_id)
+    presigned = get_presigned_download_url(doc.object_key, expires_seconds=ttl)
+    if presigned:
+        return {"url": presigned, "expires_seconds": ttl, "provider": "minio_sigv4", "file_name": doc.file_name}
+    exp = int(time.time()) + ttl
+    sig = _sign_local_attachment_token(str(doc.id), exp)
+    return {
+        "url": f"/api/v1/attachments/{doc.id}/signed?exp={exp}&sig={sig}",
+        "expires_seconds": ttl,
+        "provider": "hmac_signed_fallback",
+        "file_name": doc.file_name,
+    }
+
+
+@router.get("/attachments/{attachment_id}/signed")
+async def download_attachment_with_signed_url(
+    attachment_id: uuid.UUID,
+    exp: int,
+    sig: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify HMAC fallback signature & expiry (used when MinIO offline fallback is active)."""
+    import hmac
+    import time
+
+    if int(time.time()) > exp:
+        raise bad_request("Presigned download URL expired", code="ERR_PRESIGNED_EXPIRED")
+    expected = _sign_local_attachment_token(str(attachment_id), exp)
+    if not hmac.compare_digest(expected, sig):
+        raise bad_request("Invalid presigned URL signature", code="ERR_INVALID_SIGNATURE")
+    doc = (await db.execute(select(DmsDocument).where(DmsDocument.id == attachment_id))).scalar_one_or_none()
+    if not doc:
+        raise not_found("Attachment", attachment_id)
+    data = get_object_bytes(doc.object_key)
+    if data is None:
+        raise not_found("AttachmentObject", doc.object_key)
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type=doc.mime_type or "application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{doc.file_name}"'},
+    )
 
 
 @router.get("/attachments/{attachment_id}/download")
@@ -300,3 +399,153 @@ async def download_attachment_binary(
         media_type=doc.mime_type or "application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="{doc.file_name}"'},
     )
+
+
+@router.get("/documents/chatter/users")
+async def chatter_mention_candidates(
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.modules.auth.models import AuthUser
+
+    rows = (
+        await db.execute(select(AuthUser).where(AuthUser.company_id == ctx.company_id, AuthUser.is_active.is_(True)).order_by(AuthUser.username.asc()))
+    ).scalars().all()
+    return [{"id": str(u.id), "username": u.username, "full_name_en": u.full_name_en} for u in rows]
+
+
+@router.get("/documents/chatter/{entity_type}/{entity_id}")
+async def get_document_chatter_feed(
+    entity_type: str,
+    entity_id: uuid.UUID,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Per-document interactive Chatter combining Notes, @Mentions, DmsDocument Attachments & Audit Log."""
+    from app.modules.admin.models import SysAuditLog
+    from app.modules.docs_notify.models import DocChatterMessage
+
+    notes = (
+        await db.execute(
+            select(DocChatterMessage)
+            .where(DocChatterMessage.company_id == ctx.company_id, DocChatterMessage.entity_type == entity_type, DocChatterMessage.entity_id == entity_id)
+            .order_by(DocChatterMessage.created_at.desc())
+            .limit(100)
+        )
+    ).scalars().all()
+    attachments = (
+        await db.execute(
+            select(DmsDocument)
+            .where(DmsDocument.company_id == ctx.company_id, DmsDocument.entity_type == entity_type, DmsDocument.entity_id == entity_id)
+            .order_by(DmsDocument.created_at.desc())
+            .limit(50)
+        )
+    ).scalars().all()
+    audits = (
+        await db.execute(
+            select(SysAuditLog)
+            .where(SysAuditLog.company_id == ctx.company_id, SysAuditLog.entity_id == entity_id)
+            .order_by(SysAuditLog.created_at.desc())
+            .limit(30)
+        )
+    ).scalars().all()
+
+    return {
+        "notes": [
+            {
+                "id": str(n.id),
+                "author_name": n.author_name,
+                "message_type": n.message_type,
+                "body": n.body,
+                "mentioned_user_ids": n.mentioned_user_ids,
+                "attachment_ids": n.attachment_ids,
+                "created_at": n.created_at.isoformat() if n.created_at else None,
+            }
+            for n in notes
+        ],
+        "attachments": [
+            {
+                "id": str(d.id),
+                "file_name": d.file_name,
+                "mime_type": d.mime_type,
+                "size_bytes": d.size_bytes,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            }
+            for d in attachments
+        ],
+        "audit_trail": [
+            {
+                "id": str(a.id),
+                "action": a.action,
+                "entity_type": a.entity_type,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in audits
+        ],
+    }
+
+
+@router.post("/documents/chatter/{entity_type}/{entity_id}", status_code=201)
+async def post_document_chatter_note(
+    entity_type: str,
+    entity_id: uuid.UUID,
+    payload: dict,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    import re
+    from app.modules.auth.models import AuthUser
+    from app.modules.docs_notify.models import DocChatterMessage
+
+    body = str(payload.get("body") or "").strip()
+    if not body:
+        raise bad_request("Chatter note body is required")
+    attachment_ids = [str(x) for x in (payload.get("attachment_ids") or [])]
+
+    me = (await db.execute(select(AuthUser).where(AuthUser.id == ctx.user_id))).scalar_one_or_none()
+    author_name = me.full_name_en if me else ctx.username
+
+    tokens = set(re.findall(r"@([A-Za-z0-9._-]+)", body))
+    mentioned_ids: list[str] = []
+    if tokens:
+        users = (
+            await db.execute(select(AuthUser).where(AuthUser.company_id == ctx.company_id, AuthUser.username.in_(list(tokens))))
+        ).scalars().all()
+        for u in users:
+            mentioned_ids.append(str(u.id))
+            db.add(
+                NtfNotification(
+                    company_id=ctx.company_id,
+                    user_id=u.id,
+                    channel="IN_APP",
+                    title=f"{author_name} mentioned you on {entity_type}",
+                    body=body[:240],
+                    created_by=ctx.user_id,
+                    updated_by=ctx.user_id,
+                )
+            )
+
+    note = DocChatterMessage(
+        company_id=ctx.company_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        author_user_id=ctx.user_id,
+        author_name=author_name,
+        message_type="MENTION" if mentioned_ids else ("ATTACHMENT" if attachment_ids else "NOTE"),
+        body=body,
+        mentioned_user_ids=mentioned_ids,
+        attachment_ids=attachment_ids,
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
+    )
+    db.add(note)
+    await db.commit()
+    await db.refresh(note)
+    return {
+        "id": str(note.id),
+        "author_name": note.author_name,
+        "message_type": note.message_type,
+        "body": note.body,
+        "mentioned_user_ids": note.mentioned_user_ids,
+        "created_at": note.created_at.isoformat() if note.created_at else None,
+    }

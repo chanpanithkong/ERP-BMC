@@ -817,13 +817,48 @@ async def inv_valuation_summary(ctx: CurrentUserContext = Depends(get_current_us
             .where(InvStockBalance.company_id == ctx.company_id)
         )
     ).all()
+    open_layers = (
+        await db.execute(
+            select(InvCostLayer).where(
+                InvCostLayer.company_id == ctx.company_id,
+                InvCostLayer.remaining_qty > ZERO_QTY,
+            )
+        )
+    ).scalars().all()
+    layer_totals: dict[tuple[uuid.UUID, uuid.UUID], tuple[Decimal, Decimal]] = {}
+    for ly in open_layers:
+        key = (ly.warehouse_id, ly.product_id)
+        prev_q, prev_v = layer_totals.get(key, (ZERO_QTY, ZERO_MONEY))
+        layer_totals[key] = (
+            round_qty(prev_q + ly.remaining_qty),
+            round_money(prev_v + (ly.remaining_qty * ly.unit_cost_base)),
+        )
+
     items = []
     grand_total = ZERO_MONEY
+    by_method: dict[str, Decimal] = {"FIFO": ZERO_MONEY, "LIFO": ZERO_MONEY, "WAC": ZERO_MONEY, "SPECIFIC_ID": ZERO_MONEY}
     for bal, sku, name_en, method in rows:
-        val = round_money(bal.qty_on_hand * bal.wac_unit_cost)
+        l_qty, l_val = layer_totals.get((bal.warehouse_id, bal.product_id), (ZERO_QTY, ZERO_MONEY))
+        if method in ("FIFO", "LIFO") and l_qty > ZERO_QTY:
+            val = l_val
+            unit_cost = round_money(l_val / l_qty)
+        else:
+            unit_cost = bal.wac_unit_cost
+            val = round_money(bal.qty_on_hand * bal.wac_unit_cost)
         grand_total = round_money(grand_total + val)
-        items.append({"sku": sku, "product_name": name_en, "method": method, "qty_on_hand": str(bal.qty_on_hand), "wac_unit_cost": str(bal.wac_unit_cost), "total_value_base": str(val)})
-    return {"total_valuation_base": str(grand_total), "items": items}
+        by_method[method] = round_money(by_method.get(method, ZERO_MONEY) + val)
+        items.append(
+            {
+                "sku": sku,
+                "product_name": name_en,
+                "costing_method": method,
+                "method": method,
+                "qty_on_hand": str(bal.qty_on_hand),
+                "wac_unit_cost": str(unit_cost),
+                "total_value_base": str(val),
+            }
+        )
+    return {"total_valuation_base": str(grand_total), "by_method": {k: str(v) for k, v in by_method.items()}, "items": items}
 
 
 @ops_ext_router.get("/inventory/reorder")

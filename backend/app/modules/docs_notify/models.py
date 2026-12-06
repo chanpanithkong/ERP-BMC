@@ -5,7 +5,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CompanyScopedMixin
-from app.db.types import GUID
+from app.db.types import GUID, JSONType
 
 
 class DmsDocument(CompanyScopedMixin, Base):
@@ -78,3 +78,18 @@ class RptRun(CompanyScopedMixin, Base):
     report_code: Mapped[str] = mapped_column(String(30), nullable=False)
     output_format: Mapped[str] = mapped_column(String(10), nullable=False, default="JSON")
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class DocChatterMessage(CompanyScopedMixin, Base):
+    """Per-document interactive Chatter message, mention & attachment feed."""
+
+    __tablename__ = "doc_chatter_messages"
+
+    entity_type: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    entity_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False, index=True)
+    author_user_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    message_type: Mapped[str] = mapped_column(String(20), nullable=False, default="NOTE")  # NOTE, MENTION, ATTACHMENT, SYSTEM
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    mentioned_user_ids: Mapped[list] = mapped_column(JSONType(), nullable=False, default=list)
+    attachment_ids: Mapped[list] = mapped_column(JSONType(), nullable=False, default=list)

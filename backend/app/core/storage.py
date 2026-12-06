@@ -28,6 +28,21 @@ def _get_minio_client():
         return None
 
 
+def check_minio_health() -> dict:
+    """Return MinIO connectivity and bucket status for /system/health."""
+    s = get_settings()
+    client = _get_minio_client()
+    if client is None:
+        return {"status": "local_fallback", "bucket": s.MINIO_BUCKET}
+    try:
+        exists = client.bucket_exists(s.MINIO_BUCKET)
+        if not exists:
+            client.make_bucket(s.MINIO_BUCKET)
+        return {"status": "up", "endpoint": s.MINIO_ENDPOINT, "bucket": s.MINIO_BUCKET}
+    except Exception as exc:
+        return {"status": "local_fallback", "endpoint": s.MINIO_ENDPOINT, "detail": str(exc)[:120]}
+
+
 def put_object_bytes(object_key: str, data: bytes, content_type: str = "application/octet-stream") -> str:
     """Upload bytes to MinIO if available, else store safely in local persistent upload store."""
     import io
@@ -47,6 +62,24 @@ def put_object_bytes(object_key: str, data: bytes, content_type: str = "applicat
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return f"file://{object_key}"
+
+
+def get_presigned_download_url(object_key: str, expires_seconds: int = 900) -> Optional[str]:
+    """Generate a 15-minute (default 900s) AWS SigV4 presigned download URL via MinIO."""
+    from datetime import timedelta
+
+    s = get_settings()
+    client = _get_minio_client()
+    if client is not None:
+        try:
+            return client.presigned_get_object(
+                s.MINIO_BUCKET,
+                object_key,
+                expires=timedelta(seconds=expires_seconds),
+            )
+        except Exception:
+            pass
+    return None
 
 
 def get_object_bytes(object_key: str) -> Optional[bytes]:

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ErpShell } from '@/components/ErpShell';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
@@ -16,6 +16,7 @@ interface NotificationRow {
 }
 
 export default function NotificationsPage() {
+  const isKm = useLocale() === 'km';
   const t = useTranslations('pages.notifications');
   const qc = useQueryClient();
   const { data: rows } = useQuery({ queryKey: ['ntf-list'], queryFn: () => apiFetch<NotificationRow[]>('/notifications') });
@@ -43,16 +44,16 @@ export default function NotificationsPage() {
             unreadCount > 0 ? (
               <Button size="sm" variant="secondary" onClick={() => markAllRead.mutate()}>
                 <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
-                Mark All Read ({unreadCount})
+                {isKm ? `សម្គាល់ថាបានអានទាំងអស់ (${unreadCount})` : `Mark All Read (${unreadCount})`}
               </Button>
             ) : null
           }
         />
         <Card>
-          <CardHeader><CardTitle>Recent Notifications</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការជូនដំណឹងថ្មីៗ' : 'Recent Notifications'}</CardTitle></CardHeader>
           <CardContent>
             {!rows || rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No notifications right now.</p>
+              <p className="text-sm text-muted-foreground">{isKm ? 'មិនមានការជូនដំណឹងនៅពេលនេះទេ។' : 'No notifications right now.'}</p>
             ) : (
               <div className="space-y-2.5">
                 {rows.map((n) => (
@@ -65,7 +66,7 @@ export default function NotificationsPage() {
                       <Badge tone={n.is_read ? 'default' : 'info'}>{n.channel}</Badge>
                       {!n.is_read && (
                         <Button size="sm" variant="outline" onClick={() => markRead.mutate(n.id)}>
-                          Mark Read
+                          {isKm ? 'សម្គាល់ថាបានអាន' : 'Mark Read'}
                         </Button>
                       )}
                     </div>

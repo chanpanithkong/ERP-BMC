@@ -3,18 +3,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { Warehouse } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
+import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 
 interface WarehouseItem { id: string; code: string; name_en: string; name_km: string; }
 interface TransferItem { id: string; doc_no: string; qty: string; status: string; }
 interface CountItem { id: string; doc_no: string; count_date: string; status: string; }
 
 export default function WarehousePage() {
+  const isKm = useLocale() === 'km';
   const t = useTranslations('pages.warehouse');
   const qc = useQueryClient();
   const { data: warehouses } = useQuery({ queryKey: ['wh-list'], queryFn: () => apiFetch<WarehouseItem[]>('/warehouse/warehouses') });
@@ -24,7 +26,19 @@ export default function WarehousePage() {
   const { data: inspections } = useQuery({ queryKey: ['wh-qc'], queryFn: () => apiFetch<Array<{ id: string; source_type: string; qty_inspected: string; qty_passed: string; qty_failed: string; status: string }>>('/warehouse/inspections') });
   const { data: putaways } = useQuery({ queryKey: ['wh-putaway'], queryFn: () => apiFetch<Array<{ id: string; qty: string; status: string }>>('/warehouse/putaway') });
   const { data: packages } = useQuery({ queryKey: ['wh-pkgs'], queryFn: () => apiFetch<Array<{ id: string; package_no: string; weight_kg: string; status: string }>>('/warehouse/packages') });
-  const { data: products } = useQuery({ queryKey: ['mdm-prods-wh'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string }> }>('/mdm/products') });
+  const { data: products } = useQuery({ queryKey: ['mdm-prods-wh'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; barcode?: string; name_en: string; name_km?: string }> }>('/mdm/products?limit=100') });
+
+  useBarcodeScanner({
+    onScan: (code) => {
+      const hit = products?.items.find((p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase());
+      if (hit) {
+        setProdId(hit.id);
+        setMsg(`Scanned SKU/Barcode: ${hit.sku} — ${hit.name_en}`);
+      } else {
+        setMsg(`Scanned barcode: ${code}`);
+      }
+    },
+  });
 
   const [whId, setWhId] = useState('');
   const [prodId, setProdId] = useState('');
@@ -107,27 +121,27 @@ export default function WarehousePage() {
   });
 
   const whCols: ColumnDef<WarehouseItem>[] = [
-    { accessorKey: 'code', header: 'Code' },
-    { accessorKey: 'name_en', header: 'Name (EN)' },
-    { accessorKey: 'name_km', header: 'Name (KM)' },
+    { accessorKey: 'code', header: isKm ? 'កូដ' : 'Code' },
+    { accessorKey: 'name_en', header: isKm ? 'ឈ្មោះ (អង់គ្លេស)' : 'Name (EN)' },
+    { accessorKey: 'name_km', header: isKm ? 'ឈ្មោះ (ខ្មែរ)' : 'Name (KM)' },
   ];
 
   const trfCols: ColumnDef<TransferItem>[] = [
-    { accessorKey: 'doc_no', header: 'Transfer No' },
-    { accessorKey: 'qty', header: 'Qty' },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'doc_no', header: isKm ? 'លេខផ្ទេរ' : 'Transfer No' },
+    { accessorKey: 'qty', header: isKm ? 'បរិមាណ' : 'Qty' },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ];
 
   const cntCols: ColumnDef<CountItem>[] = [
-    { accessorKey: 'doc_no', header: 'Count No' },
-    { accessorKey: 'count_date', header: 'Date' },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'doc_no', header: isKm ? 'លេខរាប់' : 'Count No' },
+    { accessorKey: 'count_date', header: isKm ? 'កាលបរិច្ឆេទ' : 'Date' },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'actions',
-      header: 'Actions',
+      header: isKm ? 'សកម្មភាព' : 'Actions',
       cell: ({ row }) =>
         row.original.status === 'DRAFT' ? (
-          <Button size="sm" variant="outline" onClick={() => postCount.mutate(row.original.id)}>Post Variance</Button>
+          <Button size="sm" variant="outline" onClick={() => postCount.mutate(row.original.id)}>{isKm ? 'បញ្ចូលគម្លាត' : 'Post Variance'}</Button>
         ) : null,
     },
   ];
@@ -140,48 +154,48 @@ export default function WarehousePage() {
         {msg && <Alert tone="success">{msg}</Alert>}
 
         <div className="grid gap-4 md:grid-cols-4">
-          <StatCard label="Warehouses" value={warehouses?.length || 0} />
-          <StatCard label="Storage Bins" value={bins?.length || 0} tone="info" />
-          <StatCard label="Stock Transfers" value={transfers?.length || 0} tone="gold" />
-          <StatCard label="QC Inspections" value={inspections?.length || 0} />
+          <StatCard label={isKm ? 'ឃ្លាំងស្តុក' : 'Warehouses'} value={warehouses?.length || 0} />
+          <StatCard label={isKm ? 'ធ្នើរផ្ទុកទំនិញ' : 'Storage Bins'} value={bins?.length || 0} tone="info" />
+          <StatCard label={isKm ? 'ការផ្ទេរស្តុក' : 'Stock Transfers'} value={transfers?.length || 0} tone="gold" />
+          <StatCard label={isKm ? 'ការត្រួតពិនិត្យ QC' : 'QC Inspections'} value={inspections?.length || 0} />
         </div>
 
         <Card className="p-4 space-y-2">
-          <h3 className="text-sm font-semibold">New Cycle Count (PR-14)</h3>
+          <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'បង្កើតការរាប់ស្តុកថ្មី (PR-14)' : 'New Cycle Count (PR-14)'}</h3>
           <div className="grid gap-2 sm:grid-cols-4">
             <NativeSelect value={whId || warehouses?.[0]?.id || ''} onChange={(e) => setWhId(e.target.value)}>
               {warehouses?.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
             </NativeSelect>
             <NativeSelect value={prodId || products?.items?.[0]?.id || ''} onChange={(e) => setProdId(e.target.value)}>
-              {products?.items?.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name_en}</option>)}
+              {products?.items?.map((p) => <option key={p.id} value={p.id}>{p.sku} — {isKm ? (p.name_km || p.name_en) : p.name_en}</option>)}
             </NativeSelect>
-            <Input value={countedQty} onChange={(e) => setCountedQty(e.target.value)} placeholder="Counted Qty" />
-            <Button onClick={() => createCount.mutate()} disabled={!warehouses?.length || !products?.items?.length || createCount.isPending}>+ Create Count</Button>
+            <Input value={countedQty} onChange={(e) => setCountedQty(e.target.value)} placeholder={isKm ? 'បរិមាណដែលបានរាប់' : 'Counted Qty'} />
+            <Button onClick={() => createCount.mutate()} disabled={!warehouses?.length || !products?.items?.length || createCount.isPending}>{isKm ? '+ បង្កើតការរាប់' : '+ Create Count'}</Button>
           </div>
         </Card>
 
         <div className="grid gap-6 lg:grid-cols-3">
           <Card>
-            <CardHeader><CardTitle>Warehouses</CardTitle></CardHeader>
-            <CardContent><DataTable data={warehouses || []} columns={whCols} searchPlaceholder="Search warehouses..." /></CardContent>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ឃ្លាំងស្តុក' : 'Warehouses'}</CardTitle></CardHeader>
+            <CardContent><DataTable data={warehouses || []} columns={whCols} searchPlaceholder={isKm ? 'ស្វែងរកឃ្លាំង...' : 'Search warehouses...'} /></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>2-Step Transfers</CardTitle></CardHeader>
-            <CardContent><DataTable data={transfers || []} columns={trfCols} searchPlaceholder="Search transfers..." /></CardContent>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការផ្ទេរស្តុក ២ ជំហាន' : '2-Step Transfers'}</CardTitle></CardHeader>
+            <CardContent><DataTable data={transfers || []} columns={trfCols} searchPlaceholder={isKm ? 'ស្វែងរកការផ្ទេរ...' : 'Search transfers...'} /></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Cycle Counts</CardTitle></CardHeader>
-            <CardContent><DataTable data={counts || []} columns={cntCols} searchPlaceholder="Search counts..." /></CardContent>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការរាប់ស្តុកតាមវដ្ត' : 'Cycle Counts'}</CardTitle></CardHeader>
+            <CardContent><DataTable data={counts || []} columns={cntCols} searchPlaceholder={isKm ? 'ស្វែងរកការរាប់...' : 'Search counts...'} /></CardContent>
           </Card>
         </div>
 
         <Card>
-          <CardHeader><CardTitle>WMS Dispatch Packages ({packages?.length || 0})</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'កញ្ចប់ដឹកជញ្ជូន WMS' : 'WMS Dispatch Packages'} ({packages?.length || 0})</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-3">
-              <Input value={pkgNo} onChange={(e) => setPkgNo(e.target.value)} placeholder="Package No (e.g. PKG-001)" />
-              <Input value={pkgWeight} onChange={(e) => setPkgWeight(e.target.value)} placeholder="Weight (kg)" />
-              <Button onClick={() => createPackage.mutate()} disabled={!pkgNo || createPackage.isPending}>+ Pack Parcel</Button>
+              <Input value={pkgNo} onChange={(e) => setPkgNo(e.target.value)} placeholder={isKm ? 'លេខកញ្ចប់ (ឧ. PKG-001)' : 'Package No (e.g. PKG-001)'} />
+              <Input value={pkgWeight} onChange={(e) => setPkgWeight(e.target.value)} placeholder={isKm ? 'ទម្ងន់ (គីឡូក្រាម)' : 'Weight (kg)'} />
+              <Button onClick={() => createPackage.mutate()} disabled={!pkgNo || createPackage.isPending}>{isKm ? '+ វេចខ្ចប់ទំនិញ' : '+ Pack Parcel'}</Button>
             </div>
             <div className="grid gap-2 sm:grid-cols-3 text-xs">
               {(packages || []).slice(0, 9).map((p) => (
@@ -196,20 +210,20 @@ export default function WarehousePage() {
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle>Putaway Tasks ({putaways?.length || 0})</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ភារកិច្ចដាក់ចូលធ្នើរ' : 'Putaway Tasks'} ({putaways?.length || 0})</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-xs">
               <div className="flex gap-2">
-                <Input value={putQty} onChange={(e) => setPutQty(e.target.value)} placeholder="Putaway Qty" className="w-32" />
+                <Input value={putQty} onChange={(e) => setPutQty(e.target.value)} placeholder={isKm ? 'បរិមាណដាក់ចូលធ្នើរ' : 'Putaway Qty'} className="w-32" />
                 <Button size="sm" onClick={() => createPutaway.mutate()} disabled={!warehouses?.length || !products?.items?.length || createPutaway.isPending}>
-                  + New Putaway
+                  {isKm ? '+ បន្ថែមដាក់ចូលធ្នើរ' : '+ New Putaway'}
                 </Button>
               </div>
               <div className="space-y-1.5">
                 {(putaways || []).slice(0, 8).map((pt) => (
                   <div key={pt.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
-                    <span>Qty: <strong className="font-mono">{pt.qty}</strong> · {pt.status}</span>
+                    <span>{isKm ? 'បរិមាណ៖' : 'Qty:'} <strong className="font-mono">{pt.qty}</strong> · {pt.status}</span>
                     {pt.status !== 'COMPLETED' && (
-                      <Button size="sm" variant="outline" onClick={() => completePutaway.mutate(pt.id)}>Complete</Button>
+                      <Button size="sm" variant="outline" onClick={() => completePutaway.mutate(pt.id)}>{isKm ? 'បញ្ចប់' : 'Complete'}</Button>
                     )}
                   </div>
                 ))}
@@ -218,10 +232,10 @@ export default function WarehousePage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle>QC Inspections ({inspections?.length || 0})</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការត្រួតពិនិត្យគុណភាព QC' : 'QC Inspections'} ({inspections?.length || 0})</CardTitle></CardHeader>
             <CardContent className="space-y-1.5 text-xs">
               {(!inspections || inspections.length === 0) ? (
-                <p className="text-muted-foreground">No quality inspections logged yet.</p>
+                <p className="text-muted-foreground">{isKm ? 'មិនទាន់មានកំណត់ត្រាត្រួតពិនិត្យគុណភាពនៅឡើយទេ។' : 'No quality inspections logged yet.'}</p>
               ) : (
                 inspections.slice(0, 8).map((qcRow) => (
                   <div key={qcRow.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">

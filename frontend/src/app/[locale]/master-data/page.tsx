@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { BookOpen } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -49,6 +49,7 @@ interface UomConvRow {
 }
 
 export default function MasterDataPage() {
+  const isKm = useLocale() === 'km';
   const t = useTranslations('pages.masterData');
   const qc = useQueryClient();
   const [sku, setSku] = useState('');
@@ -129,13 +130,13 @@ export default function MasterDataPage() {
   });
 
   const columns: ColumnDef<ProductRow>[] = [
-    { accessorKey: 'sku', header: 'SKU', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.sku}</span> },
-    { accessorKey: 'barcode', header: 'Barcode' },
+    { accessorKey: 'sku', header: isKm ? 'កូដ SKU' : 'SKU', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.sku}</span> },
+    { accessorKey: 'barcode', header: isKm ? 'បាកូដ' : 'Barcode' },
     { accessorKey: 'name_en', header: t('nameEnPlaceholder') },
     { accessorKey: 'name_km', header: t('nameKmPlaceholder') },
-    { accessorKey: 'costing_method', header: 'FIFO/WAC', cell: ({ row }) => <Badge tone="primary">{row.original.costing_method}</Badge> },
+    { accessorKey: 'costing_method', header: 'FIFO/LIFO/WAC', cell: ({ row }) => <Badge tone="primary">{row.original.costing_method}</Badge> },
     { accessorKey: 'sales_price', header: t('pricePlaceholder'), cell: ({ row }) => <span className="tabular">${Number(row.original.sales_price).toFixed(2)}</span> },
-    { accessorKey: 'standard_cost', header: 'Std Cost' },
+    { accessorKey: 'standard_cost', header: isKm ? 'ថ្លៃដើមស្តង់ដារ' : 'Std Cost' },
   ];
 
   return (
@@ -158,6 +159,7 @@ export default function MasterDataPage() {
             <NativeSelect value={costing} onChange={(e) => setCosting(e.target.value)}>
               <option value="WAC">WAC</option>
               <option value="FIFO">FIFO</option>
+              <option value="LIFO">LIFO</option>
             </NativeSelect>
             <Button type="submit">{t('addSku')}</Button>
           </form>
@@ -167,7 +169,7 @@ export default function MasterDataPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle>Brands & Manufacturers</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ម៉ាកយីហោ និងក្រុមហ៊ុនផលិត' : 'Brands & Manufacturers'}</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <form
                 onSubmit={(e) => {
@@ -176,9 +178,9 @@ export default function MasterDataPage() {
                 }}
                 className="flex flex-wrap gap-2"
               >
-                <Input value={brandCode} onChange={(e) => setBrandCode(e.target.value)} placeholder="Code (e.g. HP)" required className="w-32" />
-                <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Brand Name" required className="flex-1" />
-                <Button type="submit" size="sm">Add Brand</Button>
+                <Input value={brandCode} onChange={(e) => setBrandCode(e.target.value)} placeholder={isKm ? 'កូដ (ឧ. HP)' : 'Code (e.g. HP)'} required className="w-32" />
+                <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder={isKm ? 'ឈ្មោះម៉ាកយីហោ' : 'Brand Name'} required className="flex-1" />
+                <Button type="submit" size="sm">{isKm ? '+ បន្ថែមម៉ាក' : 'Add Brand'}</Button>
               </form>
               <div className="space-y-1.5 text-xs">
                 {(brands || []).map((b) => (
@@ -192,7 +194,7 @@ export default function MasterDataPage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle>Customer Price Lists</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'បញ្ជីតម្លៃអតិថិជន' : 'Customer Price Lists'}</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <form
                 onSubmit={(e) => {
@@ -201,13 +203,13 @@ export default function MasterDataPage() {
                 }}
                 className="flex flex-wrap gap-2"
               >
-                <Input value={plName} onChange={(e) => setPlName(e.target.value)} placeholder="Price List Name" required className="flex-1" />
+                <Input value={plName} onChange={(e) => setPlName(e.target.value)} placeholder={isKm ? 'ឈ្មោះបញ្ជីតម្លៃ' : 'Price List Name'} required className="flex-1" />
                 <NativeSelect value={plTier} onChange={(e) => setPlTier(e.target.value)} className="w-32">
                   <option value="STANDARD">STANDARD</option>
                   <option value="VIP">VIP</option>
                   <option value="WHOLESALE">WHOLESALE</option>
                 </NativeSelect>
-                <Button type="submit" size="sm">Add Price List</Button>
+                <Button type="submit" size="sm">{isKm ? '+ បន្ថែមបញ្ជីតម្លៃ' : 'Add Price List'}</Button>
               </form>
               <div className="space-y-1.5 text-xs">
                 {(priceLists || []).map((p) => (
@@ -225,7 +227,7 @@ export default function MasterDataPage() {
         </div>
 
         <Card>
-          <CardHeader><CardTitle>Unit of Measure (UoM) Conversions</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការបម្លែងឯកតាវាស់វែង (UoM)' : 'Unit of Measure (UoM) Conversions'}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <form
               onSubmit={(e) => {
@@ -235,13 +237,13 @@ export default function MasterDataPage() {
               className="grid gap-2 sm:grid-cols-4"
             >
               <NativeSelect value={fromUomId || uoms?.[0]?.id || ''} onChange={(e) => setFromUomId(e.target.value)}>
-                {(uoms || []).map((u) => <option key={u.id} value={u.id}>From: {u.code} ({u.name_en})</option>)}
+                {(uoms || []).map((u) => <option key={u.id} value={u.id}>{isKm ? 'ពី៖' : 'From:'} {u.code} ({u.name_en})</option>)}
               </NativeSelect>
               <NativeSelect value={toUomId || uoms?.[1]?.id || uoms?.[0]?.id || ''} onChange={(e) => setToUomId(e.target.value)}>
-                {(uoms || []).map((u) => <option key={u.id} value={u.id}>To: {u.code} ({u.name_en})</option>)}
+                {(uoms || []).map((u) => <option key={u.id} value={u.id}>{isKm ? 'ទៅ៖' : 'To:'} {u.code} ({u.name_en})</option>)}
               </NativeSelect>
-              <Input value={uomFactor} onChange={(e) => setUomFactor(e.target.value)} placeholder="Factor (e.g. 12)" required />
-              <Button type="submit" size="sm" disabled={!uoms?.length}>Add Conversion</Button>
+              <Input value={uomFactor} onChange={(e) => setUomFactor(e.target.value)} placeholder={isKm ? 'មេគុណ (ឧ. 12)' : 'Factor (e.g. 12)'} required />
+              <Button type="submit" size="sm" disabled={!uoms?.length}>{isKm ? '+ បន្ថែមការបម្លែង' : 'Add Conversion'}</Button>
             </form>
             <div className="grid gap-2 sm:grid-cols-3 text-xs">
               {(uomConvs || []).map((c) => {

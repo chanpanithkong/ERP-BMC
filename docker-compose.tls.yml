@@ -1,0 +1,10 @@
+# Production TLS override (SRS Appendix A / SEC-01)
+# Usage:
+#   python infra/gen_dev_tls_cert.py            # dev/self-signed only; use real CA certs in production
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d nginx
+# Ports 80/443 are inherited from docker-compose.yml (bind to 0.0.0.0 on the production host as needed).
+services:
+  nginx:
+    volumes:
+      - ./nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro

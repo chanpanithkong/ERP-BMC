@@ -23,6 +23,9 @@ from app.modules.accounting.router import (
     receivables_router,
     router as accounting_router,
 )
+from app.modules.cambodia_tax import router as cambodia_tax_router
+from app.modules.open_banking import router as open_banking_router
+from app.modules.peachtree_importer import router as peachtree_importer_router
 from app.modules.admin.router import router as admin_router
 from app.modules.approvals.router import router as approvals_router
 from app.modules.auth.router import iam_router, router as auth_router
@@ -154,6 +157,10 @@ async def health_live():
 @app.get("/health/ready", tags=["Health"])
 @app.get(f"{settings.API_V1_PREFIX}/health/ready", tags=["Health"])
 async def health_ready():
+    import os
+    from pathlib import Path
+    from app.core.storage import check_minio_health
+
     db_ok = False
     try:
         async with AsyncSessionLocal() as session:
@@ -162,11 +169,44 @@ async def health_ready():
     except Exception:
         db_ok = False
     redis_live = await redis_manager.is_redis_live()
+    minio_info = check_minio_health()
+
+    backup_dir = Path(os.getenv("BACKUP_DIR", "/backups"))
+    archives = sorted(backup_dir.glob("prod_*.dump.gz"), key=lambda p: p.stat().st_mtime, reverse=True) if backup_dir.is_dir() else []
+    latest_archive = archives[0] if archives else None
+
     return {
         "status": "ready" if db_ok else "degraded",
         "database": "up" if db_ok else "down",
         "redis": "up" if redis_live else "fallback_in_memory",
+        "minio": minio_info["status"],
+        "pg_backup": {
+            "status": "up" if latest_archive else "pending",
+            "archive_count": len(archives),
+            "latest_file": latest_archive.name if latest_archive else None,
+            "latest_size_bytes": latest_archive.stat().st_size if latest_archive else 0,
+        },
     }
+
+
+@app.get(f"{settings.API_V1_PREFIX}/system/health", tags=["Health"])
+async def system_health_summary():
+    """SRS Appendix A / srs-fullstack-builder Phase 2.3: Detailed system, MinIO, & pg_backup health."""
+    ready = await health_ready()
+    ready["registered_tables"] = len(Base.metadata.tables)
+    ready["version"] = settings.APP_VERSION
+    return ready
+
+
+from app.core.deps import get_current_user as _get_current_user
+from app.modules.admin.router import export_latest_backup as _export_latest_backup
+from fastapi import Depends as _Depends
+
+
+@app.get(f"{settings.API_V1_PREFIX}/system/backup/export", tags=["Health"])
+async def system_backup_export(ctx=_Depends(_get_current_user)):
+    """Stream latest compressed pg_dump (.dump.gz) archive."""
+    return await _export_latest_backup(ctx=ctx)
 
 
 for router in [
@@ -205,6 +245,9 @@ for router in [
     fin_ext_router,
     ops_ext_router,
     integrations_router,
+    cambodia_tax_router,
+    peachtree_importer_router,
+    open_banking_router,
 ]:
     app.include_router(router, prefix=settings.API_V1_PREFIX)
 

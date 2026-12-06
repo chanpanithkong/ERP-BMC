@@ -84,7 +84,7 @@ class MdmProduct(CompanyScopedMixin, Base):
     __tablename__ = "mdm_products"
     __table_args__ = (
         UniqueConstraint("company_id", "sku", name="uq_mdm_product_sku"),
-        CheckConstraint("costing_method IN ('FIFO', 'WAC', 'SPECIFIC_ID')", name="ck_product_costing"),
+        CheckConstraint("costing_method IN ('FIFO', 'LIFO', 'WAC', 'SPECIFIC_ID')", name="ck_product_costing"),
         CheckConstraint("sales_price >= 0", name="ck_product_sales_price"),
         CheckConstraint("standard_cost >= 0", name="ck_product_std_cost"),
     )

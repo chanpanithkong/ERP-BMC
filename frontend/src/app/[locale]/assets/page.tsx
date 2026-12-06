@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { Layers } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -23,6 +23,7 @@ interface AssetRow {
 
 export default function AssetsPage() {
   const t = useTranslations('pages.assets');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const { data: assets } = useQuery({ queryKey: ['fam-assets'], queryFn: () => apiFetch<AssetRow[]>('/assets') });
   const { data: maintenance } = useQuery({
@@ -110,20 +111,20 @@ export default function AssetsPage() {
   });
 
   const cols: ColumnDef<AssetRow>[] = [
-    { accessorKey: 'asset_code', header: 'Asset Code' },
-    { accessorKey: 'name_en', header: 'Asset Name' },
-    { accessorKey: 'category', header: 'Category' },
-    { accessorKey: 'acquisition_cost_base', header: 'Cost ($)' },
-    { accessorKey: 'accumulated_depr_base', header: 'Accum Depr ($)' },
-    { accessorKey: 'net_book_value_base', header: 'NBV ($)' },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'asset_code', header: isKm ? 'កូដទ្រព្យសកម្ម' : 'Asset Code' },
+    { accessorKey: 'name_en', header: isKm ? 'ឈ្មោះទ្រព្យសកម្ម' : 'Asset Name' },
+    { accessorKey: 'category', header: isKm ? 'ប្រភេទ' : 'Category' },
+    { accessorKey: 'acquisition_cost_base', header: isKm ? 'ថ្លៃដើម ($)' : 'Cost ($)' },
+    { accessorKey: 'accumulated_depr_base', header: isKm ? 'រំលស់បង្គរ ($)' : 'Accum Depr ($)' },
+    { accessorKey: 'net_book_value_base', header: isKm ? 'តម្លៃសៀវភៅសុទ្ធ ($)' : 'NBV ($)' },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: 'actions',
-      header: 'Actions',
+      header: isKm ? 'សកម្មភាព' : 'Actions',
       cell: ({ row }) =>
         row.original.status !== 'DISPOSED' ? (
           <Button size="sm" variant="outline" onClick={() => disposeAsset.mutate(row.original.id)}>
-            Dispose ($100)
+            {isKm ? 'លក់ចេញ ($100)' : 'Dispose ($100)'}
           </Button>
         ) : null,
     },
@@ -138,7 +139,7 @@ export default function AssetsPage() {
           description={t('desc')}
           actions={
             <Button onClick={() => runDepr.mutate()} disabled={runDepr.isPending}>
-              Run Monthly Depreciation
+              {isKm ? 'គណនារំលស់ប្រចាំខែ' : 'Run Monthly Depreciation'}
             </Button>
           }
         />
@@ -148,21 +149,21 @@ export default function AssetsPage() {
 
         <Card className="p-4">
           <div className="grid gap-2 sm:grid-cols-4">
-            <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder="Asset Name (e.g. Delivery Van)" />
-            <Input value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Cost ($)" />
-            <Input value={lifeMonths} onChange={(e) => setLifeMonths(e.target.value)} placeholder="Useful Life (months)" />
-            <Button onClick={() => createAsset.mutate()} disabled={!nameEn || createAsset.isPending}>+ Register Asset</Button>
+            <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder={isKm ? 'ឈ្មោះទ្រព្យសកម្ម (ឧ. រថយន្តដឹកទំនិញ)' : 'Asset Name (e.g. Delivery Van)'} />
+            <Input value={cost} onChange={(e) => setCost(e.target.value)} placeholder={isKm ? 'ថ្លៃដើម ($)' : 'Cost ($)'} />
+            <Input value={lifeMonths} onChange={(e) => setLifeMonths(e.target.value)} placeholder={isKm ? 'អាយុកាលប្រើប្រាស់ (ខែ)' : 'Useful Life (months)'} />
+            <Button onClick={() => createAsset.mutate()} disabled={!nameEn || createAsset.isPending}>{isKm ? '+ ចុះបញ្ជីទ្រព្យសកម្ម' : '+ Register Asset'}</Button>
           </div>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Fixed Asset Register</CardTitle></CardHeader>
-          <CardContent><DataTable data={assets || []} columns={cols} searchPlaceholder="Search assets..." /></CardContent>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'បញ្ជីទ្រព្យសកម្មរយៈពេលវែង' : 'Fixed Asset Register'}</CardTitle></CardHeader>
+          <CardContent><DataTable data={assets || []} columns={cols} searchPlaceholder={isKm ? 'ស្វែងរកទ្រព្យសកម្ម...' : 'Search assets...'} /></CardContent>
         </Card>
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle>Asset Maintenance Log ({maintenance?.length || 0})</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? `កំណត់ត្រាថែទាំទ្រព្យសកម្ម (${maintenance?.length || 0})` : `Asset Maintenance Log (${maintenance?.length || 0})`}</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-xs">
               <form
                 onSubmit={(e) => {
@@ -174,9 +175,9 @@ export default function AssetsPage() {
                 <NativeSelect value={maintAssetId || assets?.[0]?.id || ''} onChange={(e) => setMaintAssetId(e.target.value)}>
                   {(assets || []).map((a) => <option key={a.id} value={a.id}>{a.asset_code}</option>)}
                 </NativeSelect>
-                <Input value={maintDesc} onChange={(e) => setMaintDesc(e.target.value)} placeholder="Service / Repair" required />
-                <Input value={maintCost} onChange={(e) => setMaintCost(e.target.value)} placeholder="Cost ($)" />
-                <Button type="submit" size="sm" disabled={!assets?.length || addMaint.isPending}>+ Log Service</Button>
+                <Input value={maintDesc} onChange={(e) => setMaintDesc(e.target.value)} placeholder={isKm ? 'សេវាថែទាំ / ជួសជុល' : 'Service / Repair'} required />
+                <Input value={maintCost} onChange={(e) => setMaintCost(e.target.value)} placeholder={isKm ? 'ចំណាយ ($)' : 'Cost ($)'} />
+                <Button type="submit" size="sm" disabled={!assets?.length || addMaint.isPending}>{isKm ? '+ កត់ត្រាថែទាំ' : '+ Log Service'}</Button>
               </form>
               <div className="space-y-1.5">
                 {(maintenance || []).slice(0, 8).map((m) => (
@@ -190,10 +191,10 @@ export default function AssetsPage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle>Depreciation Schedule History ({schedules?.length || 0})</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? `ប្រវត្តិតារាងរំលស់ (${schedules?.length || 0})` : `Depreciation Schedule History (${schedules?.length || 0})`}</CardTitle></CardHeader>
             <CardContent className="space-y-1.5 text-xs">
               {(!schedules || schedules.length === 0) ? (
-                <p className="text-muted-foreground">No depreciation periods posted yet.</p>
+                <p className="text-muted-foreground">{isKm ? 'មិនទាន់មានកំណត់ត្រារំលស់នៅឡើយទេ។' : 'No depreciation periods posted yet.'}</p>
               ) : (
                 schedules.slice(0, 8).map((s) => (
                   <div key={s.id} className="flex items-center justify-between rounded border px-2.5 py-1.5 font-mono">

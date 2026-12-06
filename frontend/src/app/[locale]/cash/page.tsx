@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { Landmark } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -30,6 +30,7 @@ interface CashClose {
 
 export default function CashPage() {
   const t = useTranslations('pages.cash');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const { data: accounts } = useQuery({ queryKey: ['cash-accts'], queryFn: () => apiFetch<CashAcct[]>('/cash/accounts') });
   const { data: closings } = useQuery({ queryKey: ['cash-closings'], queryFn: () => apiFetch<CashClose[]>('/cash/closings') });
@@ -112,18 +113,18 @@ export default function CashPage() {
   });
 
   const acctCols: ColumnDef<CashAcct>[] = [
-    { accessorKey: 'code', header: 'Code' },
-    { accessorKey: 'name_en', header: 'Account Name' },
-    { accessorKey: 'account_kind', header: 'Kind' },
-    { accessorKey: 'currency', header: 'Currency' },
+    { accessorKey: 'code', header: isKm ? 'កូដ' : 'Code' },
+    { accessorKey: 'name_en', header: isKm ? 'ឈ្មោះគណនី' : 'Account Name' },
+    { accessorKey: 'account_kind', header: isKm ? 'ប្រភេទ' : 'Kind' },
+    { accessorKey: 'currency', header: isKm ? 'រូបិយប័ណ្ណ' : 'Currency' },
   ];
 
   const closeCols: ColumnDef<CashClose>[] = [
-    { accessorKey: 'closing_date', header: 'Date' },
-    { accessorKey: 'expected_balance_base', header: 'Expected ($)' },
-    { accessorKey: 'counted_balance_base', header: 'Counted ($)' },
-    { accessorKey: 'variance_base', header: 'Variance ($)' },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'closing_date', header: isKm ? 'កាលបរិច្ឆេទ' : 'Date' },
+    { accessorKey: 'expected_balance_base', header: isKm ? 'រំពឹងទុក ($)' : 'Expected ($)' },
+    { accessorKey: 'counted_balance_base', header: isKm ? 'រាប់ជាក់ស្តែង ($)' : 'Counted ($)' },
+    { accessorKey: 'variance_base', header: isKm ? 'គម្លាត ($)' : 'Variance ($)' },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ];
 
   return (
@@ -135,56 +136,56 @@ export default function CashPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-semibold">Daily Cash Closing (PR-08 Over/Short)</h3>
+            <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ការបិទសាច់ប្រាក់ប្រចាំថ្ងៃ (PR-08)' : 'Daily Cash Closing (PR-08 Over/Short)'}</h3>
             <div className="grid gap-2 sm:grid-cols-4">
               <NativeSelect value={closeBankId || accounts?.[0]?.id || ''} onChange={(e) => setCloseBankId(e.target.value)}>
                 {accounts?.map((a) => <option key={a.id} value={a.id}>{a.code}</option>)}
               </NativeSelect>
-              <Input value={expectedAmt} onChange={(e) => setExpectedAmt(e.target.value)} placeholder="Expected ($)" />
-              <Input value={countedAmt} onChange={(e) => setCountedAmt(e.target.value)} placeholder="Counted ($)" />
-              <Button onClick={() => createClosing.mutate()} disabled={!accounts?.length || createClosing.isPending}>Close Safe</Button>
+              <Input value={expectedAmt} onChange={(e) => setExpectedAmt(e.target.value)} placeholder={isKm ? 'រំពឹងទុក ($)' : 'Expected ($)'} />
+              <Input value={countedAmt} onChange={(e) => setCountedAmt(e.target.value)} placeholder={isKm ? 'រាប់ជាក់ស្តែង ($)' : 'Counted ($)'} />
+              <Button onClick={() => createClosing.mutate()} disabled={!accounts?.length || createClosing.isPending}>{isKm ? 'បិទទូសាច់ប្រាក់' : 'Close Safe'}</Button>
             </div>
           </Card>
 
           <Card className="p-4 space-y-3">
-            <h3 className="text-sm font-semibold">Inter-Account Transfer</h3>
+            <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ការផ្ទេរប្រាក់រវាងគណនីធនាគារ' : 'Inter-Account Transfer'}</h3>
             <div className="grid gap-2 sm:grid-cols-4">
               <NativeSelect value={fromBankId || accounts?.[0]?.id || ''} onChange={(e) => setFromBankId(e.target.value)}>
-                {accounts?.map((a) => <option key={a.id} value={a.id}>From: {a.code}</option>)}
+                {accounts?.map((a) => <option key={a.id} value={a.id}>{isKm ? `ពី៖ ${a.code}` : `From: ${a.code}`}</option>)}
               </NativeSelect>
               <NativeSelect value={toBankId || accounts?.[1]?.id || accounts?.[0]?.id || ''} onChange={(e) => setToBankId(e.target.value)}>
-                {accounts?.map((a) => <option key={a.id} value={a.id}>To: {a.code}</option>)}
+                {accounts?.map((a) => <option key={a.id} value={a.id}>{isKm ? `ទៅ៖ ${a.code}` : `To: ${a.code}`}</option>)}
               </NativeSelect>
-              <Input value={transferAmt} onChange={(e) => setTransferAmt(e.target.value)} placeholder="Amount ($)" />
-              <Button variant="outline" onClick={() => createTransfer.mutate()} disabled={(accounts?.length || 0) < 2 || createTransfer.isPending}>Transfer</Button>
+              <Input value={transferAmt} onChange={(e) => setTransferAmt(e.target.value)} placeholder={isKm ? 'ទឹកប្រាក់ ($)' : 'Amount ($)'} />
+              <Button variant="outline" onClick={() => createTransfer.mutate()} disabled={(accounts?.length || 0) < 2 || createTransfer.isPending}>{isKm ? 'ផ្ទេរប្រាក់' : 'Transfer'}</Button>
             </div>
           </Card>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle>Bank & Cash Accounts</CardTitle></CardHeader>
-            <CardContent><DataTable data={accounts || []} columns={acctCols} searchPlaceholder="Search accounts..." /></CardContent>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'គណនីធនាគារ និងសាច់ប្រាក់' : 'Bank & Cash Accounts'}</CardTitle></CardHeader>
+            <CardContent><DataTable data={accounts || []} columns={acctCols} searchPlaceholder={isKm ? 'ស្វែងរកគណនី...' : 'Search accounts...'} /></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Cash Closings</CardTitle></CardHeader>
-            <CardContent><DataTable data={closings || []} columns={closeCols} searchPlaceholder="Search closings..." /></CardContent>
+            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'កំណត់ត្រាបិទសាច់ប្រាក់' : 'Cash Closings'}</CardTitle></CardHeader>
+            <CardContent><DataTable data={closings || []} columns={closeCols} searchPlaceholder={isKm ? 'ស្វែងរកការបិទបញ្ជី...' : 'Search closings...'} /></CardContent>
           </Card>
         </div>
 
         <Card className="p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Bank Statement Reconciliation (M16)</h3>
+          <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ផ្ទៀងផ្ទាត់របាយការណ៍ធនាគារ (M16)' : 'Bank Statement Reconciliation (M16)'}</h3>
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect value={reconBankId || accounts?.[0]?.id || ''} onChange={(e) => setReconBankId(e.target.value)} className="w-56">
-              {accounts?.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name_en}</option>)}
+              {accounts?.map((a) => <option key={a.id} value={a.id}>{a.code} — {isKm && a.name_km ? a.name_km : a.name_en}</option>)}
             </NativeSelect>
-            <Input value={stmtBal} onChange={(e) => setStmtBal(e.target.value)} placeholder="Statement Ending Balance ($)" className="w-48" />
+            <Input value={stmtBal} onChange={(e) => setStmtBal(e.target.value)} placeholder={isKm ? 'សមតុល្យចុងគ្រាធនាគារ ($)' : 'Statement Ending Balance ($)'} className="w-48" />
             <Button variant="secondary" onClick={() => reconcileBank.mutate()} disabled={!accounts?.length || reconcileBank.isPending}>
-              Reconcile Statement
+              {isKm ? 'ផ្ទៀងផ្ទាត់ធនាគារ' : 'Reconcile Statement'}
             </Button>
             {lastReconId && (
               <Button variant="success" onClick={() => finalizeRecon.mutate(lastReconId)} disabled={finalizeRecon.isPending}>
-                Finalize Draft Recon
+                {isKm ? 'បញ្ចប់ការផ្ទៀងផ្ទាត់' : 'Finalize Draft Recon'}
               </Button>
             )}
           </div>

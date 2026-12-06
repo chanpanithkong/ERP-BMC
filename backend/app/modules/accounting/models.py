@@ -6,7 +6,7 @@ from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Int
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, CompanyScopedMixin
-from app.db.types import GUID
+from app.db.types import GUID, JSONType
 
 
 class AccAccount(CompanyScopedMixin, Base):
@@ -222,3 +222,43 @@ class CashClosing(CompanyScopedMixin, Base):
     counted_balance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     variance_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="CLOSED")
+
+
+class AccCambodiaTaxFiling(CompanyScopedMixin, Base):
+    """Cambodia GDT statutory tax return filing (P101 VAT, P102 ToS, WHT, PToI 1%, Annual ToI)."""
+
+    __tablename__ = "acc_cambodia_tax_filings"
+
+    form_code: Mapped[str] = mapped_column(String(30), nullable=False, index=True)  # P101_VAT, P102_TOS, WHT_RETURN, PTOI_1PCT, TOI_ANNUAL
+    tax_year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    tax_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="DRAFT")  # DRAFT, SUBMITTED, PAID
+    filing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    taxable_sales_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    output_vat_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    input_vat_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    net_vat_payable_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    wht_tax_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    tos_tax_khr: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0.00"))
+    ptoi_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    total_tax_due_base: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0.0000"))
+    total_tax_due_khr: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0.00"))
+    fx_rate_khr: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("4050.0000"))
+    line_items: Mapped[dict] = mapped_column(JSONType(), nullable=False, default=dict)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class CshBankConnection(CompanyScopedMixin, Base):
+    """Open-banking connector for live/webhook/ISO-20022 bank statement sync."""
+
+    __tablename__ = "cash_bank_connections"
+
+    bank_account_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("acc_bank_accounts.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="ABA_OPEN_API")
+    account_number_mask: Mapped[str] = mapped_column(String(40), nullable=False, default="****0001")
+    api_endpoint_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sync_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="SANDBOX")  # SANDBOX, LIVE_API, WEBHOOK
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="CONNECTED")
+    last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_cursor: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    config: Mapped[dict] = mapped_column(JSONType(), nullable=False, default=dict)

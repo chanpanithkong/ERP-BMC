@@ -1,0 +1,3 @@
+# Never commit TLS private keys or certificates
+*
+!.gitignore

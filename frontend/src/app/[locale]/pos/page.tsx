@@ -13,6 +13,7 @@ import {
   listQueuedPosOrders,
   OfflinePosOrder,
 } from '@/lib/pos-offline';
+import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 
 interface ProductItem {
   id: string;
@@ -102,17 +103,26 @@ export default function PosTerminalPage() {
     });
   };
 
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const processScannedCode = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
     const match = productsData?.items.find(
-      (p) => p.barcode === barcodeInput.trim() || p.sku.toLowerCase() === barcodeInput.trim().toLowerCase()
+      (p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase()
     );
     if (match) {
       addProductToCart(match);
       setBarcodeInput('');
+      setStatusMsg(locale === 'km' ? `ស្កេនបាកូដបានជោគជ័យ: ${match.sku}` : `Scanned: ${match.sku} — ${match.name_en}`);
     } else {
-      setStatusMsg(`SKU/Barcode not found: ${barcodeInput}`);
+      setStatusMsg(locale === 'km' ? `រកមិនឃើញលេខកូដ: ${code}` : `SKU/Barcode not found: ${code}`);
     }
+  };
+
+  useBarcodeScanner({ onScan: processScannedCode });
+
+  const handleBarcodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    processScannedCode(barcodeInput);
   };
 
   const subtotalUsd = cart.reduce((acc, c) => acc + Number(c.product.sales_price) * c.qty, 0);
@@ -179,9 +189,12 @@ export default function PosTerminalPage() {
           description={t('desc')}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={isOnline ? 'success' : 'warning'} className="h-8 px-3 text-xs">
+              <Badge tone={isOnline ? 'success' : 'warning'} dot className="h-8 px-3 text-xs">
                 {isOnline ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
                 {isOnline ? t('online') : t('offline')}
+              </Badge>
+              <Badge tone="info" dot className="h-8 px-3 text-xs">
+                {locale === 'km' ? 'ម៉ាស៊ីនស្កេន HID ត្រៀមខ្លួន (<50ms)' : 'HID Scanner Ready (<50ms)'}
               </Badge>
               {offlineQueue.length > 0 && (
                 <Button variant="outline" size="sm" onClick={syncOfflineQueue}>

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, FileText, RefreshCw } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { useState } from 'react';
+import { DocumentChatter } from '@/components/DocumentChatter';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Button, Card, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { Link } from '@/i18n/routing';
@@ -72,7 +73,7 @@ export function SrsDetailView({ route, id }: { route: string; id: string }) {
               </Link>
               <Button variant="outline" size="sm" onClick={() => refetch()}>
                 <RefreshCw className="size-3.5" />
-                Refresh
+                {locale === 'km' ? 'ផ្ទុកឡើងវិញ' : 'Refresh'}
               </Button>
               {(cfg.actions || []).map((a) => (
                 <Button key={a.key} size="sm" variant={a.variant || 'default'} onClick={() => runAction(a.key)}>
@@ -82,7 +83,7 @@ export function SrsDetailView({ route, id }: { route: string; id: string }) {
               {cfg.pdfTemplate && (
                 <Button size="sm" variant="outline" onClick={openPdf}>
                   <FileText className="size-3.5" />
-                  Print PDF
+                  {locale === 'km' ? 'បោះពុម្ព PDF' : 'Print PDF'}
                 </Button>
               )}
             </div>
@@ -92,24 +93,27 @@ export function SrsDetailView({ route, id }: { route: string; id: string }) {
         {msg && <Alert tone="success">{msg}</Alert>}
         {err && <Alert tone="danger">{err}</Alert>}
 
-        <Card className="p-5">
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading record...</p>
-          ) : data ? (
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {Object.entries(data).map(([k, v]) => (
-                <div key={k} className="rounded-lg border bg-muted/20 p-3">
-                  <div className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{k}</div>
-                  <div className="mt-1 break-all text-sm font-medium">
-                    {k === 'status' && typeof v === 'string' ? <StatusBadge status={v} /> : String(v ?? '—')}
+        <div className="grid gap-5 lg:grid-cols-3 items-start">
+          <Card className="p-5 lg:col-span-2">
+            {isLoading ? (
+              <p className="text-sm text-muted-foreground">{locale === 'km' ? 'កំពុងទាញយកទិន្នន័យ...' : 'Loading record...'}</p>
+            ) : data ? (
+              <div className="grid gap-3 md:grid-cols-2">
+                {Object.entries(data).map(([k, v]) => (
+                  <div key={k} className="rounded-lg border bg-muted/20 p-3">
+                    <div className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{k}</div>
+                    <div className="mt-1 break-all text-sm font-medium">
+                      {k === 'status' && typeof v === 'string' ? <StatusBadge status={v} /> : String(v ?? '—')}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Alert tone="warning">Record not found.</Alert>
-          )}
-        </Card>
+                ))}
+              </div>
+            ) : (
+              <Alert tone="warning">Record not found.</Alert>
+            )}
+          </Card>
+          <DocumentChatter entityType={route} entityId={id} isKm={locale === 'km'} />
+        </div>
       </div>
     </ErpShell>
   );

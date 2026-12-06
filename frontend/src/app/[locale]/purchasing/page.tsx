@@ -9,6 +9,7 @@ import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
+import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 
 interface PoRow {
   id: string;
@@ -38,6 +39,7 @@ export default function PurchasingPage() {
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState('5');
   const [unitCost, setUnitCost] = useState('700.0000');
+  const [scanMsg, setScanMsg] = useState('');
   const [err, setErr] = useState('');
 
   const { data: pos } = useQuery({ queryKey: ['pur-orders'], queryFn: () => apiFetch<PoRow[]>('/purchasing/orders') });
@@ -47,7 +49,19 @@ export default function PurchasingPage() {
   const { data: purReturns } = useQuery({ queryKey: ['pur-returns'], queryFn: () => apiFetch<Array<{ id: string; doc_no: string; return_date: string; total_amount_base: string; status: string }>>('/purchasing/returns') });
   const { data: suppliers } = useQuery({ queryKey: ['pur-suppliers'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/purchasing/suppliers') });
   const { data: warehouses } = useQuery({ queryKey: ['wms-warehouses'], queryFn: () => apiFetch<Array<{ id: string; name_en: string; name_km: string }>>('/wms/warehouses') });
-  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; name_en: string; name_km: string }> }>('/mdm/products?limit=50') });
+  const { data: products } = useQuery({ queryKey: ['mdm-products'], queryFn: () => apiFetch<{ items: Array<{ id: string; sku: string; barcode?: string; name_en: string; name_km: string }> }>('/mdm/products?limit=100') });
+
+  useBarcodeScanner({
+    onScan: (code) => {
+      const hit = products?.items.find((p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase());
+      if (hit) {
+        setProductId(hit.id);
+        setScanMsg(locale === 'km' ? `បានស្កេនទំនិញ: ${hit.sku}` : `Scanned item: ${hit.sku} — ${hit.name_en}`);
+      } else {
+        setScanMsg(locale === 'km' ? `រកមិនឃើញបាកូដ: ${code}` : `Scanned barcode not found: ${code}`);
+      }
+    },
+  });
 
   const createRfq = useMutation({
     mutationFn: () =>
@@ -187,6 +201,7 @@ export default function PurchasingPage() {
         <PageHeader icon={ShoppingBag} title={t('title')} description={t('desc')} />
 
         {err && <Alert tone="danger">{err}</Alert>}
+        {scanMsg && <Alert tone="info">{scanMsg}</Alert>}
 
         <Card className="p-4">
           <form

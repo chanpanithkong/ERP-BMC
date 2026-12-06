@@ -267,7 +267,12 @@ async def issue_stock(
         )
 
     total_cogs = ZERO_MONEY
-    if product.costing_method == "FIFO":
+    if product.costing_method in ("FIFO", "LIFO"):
+        layer_order = (
+            (InvCostLayer.received_at.desc(), InvCostLayer.created_at.desc())
+            if product.costing_method == "LIFO"
+            else (InvCostLayer.received_at.asc(), InvCostLayer.created_at.asc())
+        )
         layers_res = await db.execute(
             select(InvCostLayer)
             .where(
@@ -276,7 +281,7 @@ async def issue_stock(
                 InvCostLayer.product_id == product_id,
                 InvCostLayer.remaining_qty > ZERO_QTY,
             )
-            .order_by(InvCostLayer.received_at.asc(), InvCostLayer.created_at.asc())
+            .order_by(*layer_order)
             .with_for_update()
         )
         layers = layers_res.scalars().all()

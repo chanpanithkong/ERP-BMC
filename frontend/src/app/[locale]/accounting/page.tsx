@@ -3,11 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { Calculator } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, PageHeader, Select, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface CoaRow {
@@ -33,6 +33,7 @@ interface JeRow {
 export default function AccountingPage() {
   const t = useTranslations('pages.accounting');
   const tCommon = useTranslations('common');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const [drAcct, setDrAcct] = useState('6210');
   const [crAcct, setCrAcct] = useState('1120');
@@ -177,9 +178,11 @@ export default function AccountingPage() {
 
         <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold">KHR Closing FX Rate:</span>
+            <span className="text-xs font-semibold khmer-safe">{isKm ? 'អត្រាប្តូរប្រាក់បិទគ្រា KHR៖' : 'KHR Closing FX Rate:'}</span>
             <Input value={closingRate} onChange={(e) => setClosingRate(e.target.value)} className="w-36 font-mono text-xs" />
-            <Button size="sm" variant="outline" onClick={() => runFxReval.mutate()}>Run FX Revaluation (PR-28)</Button>
+            <Button size="sm" variant="outline" onClick={() => runFxReval.mutate()}>
+              {isKm ? 'គណនាឡើងវិញ FX (PR-28)' : 'Run FX Revaluation (PR-28)'}
+            </Button>
           </div>
           {periods?.find((p) => p.status === 'OPEN') && (
             <Button
@@ -187,7 +190,9 @@ export default function AccountingPage() {
               variant="secondary"
               onClick={() => closePeriod.mutate(periods.find((p) => p.status === 'OPEN')!.id)}
             >
-              Lock & Close {periods.find((p) => p.status === 'OPEN')!.period_code} → Retained Earnings
+              {isKm
+                ? `បិទ និងចាក់សោការិយបរិច្ឆេទ ${periods.find((p) => p.status === 'OPEN')!.period_code} → ប្រាក់ចំណេញរក្សាទុក`
+                : `Lock & Close ${periods.find((p) => p.status === 'OPEN')!.period_code} → Retained Earnings`}
             </Button>
           )}
         </Card>
@@ -200,8 +205,24 @@ export default function AccountingPage() {
             }}
             className="grid gap-3 sm:grid-cols-5"
           >
-            <Input value={drAcct} onChange={(e) => setDrAcct(e.target.value)} placeholder={t('debitCode')} />
-            <Input value={crAcct} onChange={(e) => setCrAcct(e.target.value)} placeholder={t('creditCode')} />
+            {coa && coa.length > 0 ? (
+              <Select
+                value={drAcct}
+                onChange={setDrAcct}
+                options={coa.map((a) => ({ value: a.code, label: `Dr: ${a.code} — ${a.name_en}` }))}
+              />
+            ) : (
+              <Input value={drAcct} onChange={(e) => setDrAcct(e.target.value)} placeholder={t('debitCode')} />
+            )}
+            {coa && coa.length > 0 ? (
+              <Select
+                value={crAcct}
+                onChange={setCrAcct}
+                options={coa.map((a) => ({ value: a.code, label: `Cr: ${a.code} — ${a.name_en}` }))}
+              />
+            ) : (
+              <Input value={crAcct} onChange={(e) => setCrAcct(e.target.value)} placeholder={t('creditCode')} />
+            )}
             <Input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={tCommon('amount')} />
             <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={tCommon('description')} />
             <Button type="submit">{t('postJe')}</Button>
@@ -219,13 +240,15 @@ export default function AccountingPage() {
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-sm font-semibold">SRS Appendix F — 28 Automated GL Posting Rules (PR-01..PR-28)</h2>
+          <h2 className="text-sm font-semibold khmer-safe">
+            {isKm ? 'ឧបសម្ព័ន្ធ F — ច្បាប់កត់ត្រាស្វ័យប្រវត្តិ ២៨ (PR-01..PR-28)' : 'SRS Appendix F — 28 Automated GL Posting Rules (PR-01..PR-28)'}
+          </h2>
           <DataTable
             columns={[
-              { accessorKey: 'code', header: 'Rule' },
-              { accessorKey: 'event', header: 'Business Event' },
-              { accessorKey: 'dr', header: 'Debit (Dr)' },
-              { accessorKey: 'cr', header: 'Credit (Cr)' },
+              { accessorKey: 'code', header: isKm ? 'កូដច្បាប់' : 'Rule' },
+              { accessorKey: 'event', header: isKm ? 'ព្រឹត្តិការណ៍អាជីវកម្ម' : 'Business Event' },
+              { accessorKey: 'dr', header: isKm ? 'ឥណពន្ធ (Dr)' : 'Debit (Dr)' },
+              { accessorKey: 'cr', header: isKm ? 'ឥណទាន (Cr)' : 'Credit (Cr)' },
             ]}
             data={postingRules || []}
           />

@@ -11,7 +11,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Inbox, Search } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button, Card, Input, Select, Tooltip } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
@@ -24,6 +24,7 @@ interface DataTableProps<TData> {
 
 export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTableProps<TData>) {
   const tCommon = useTranslations('common');
+  const isKm = useLocale() === 'km';
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState('');
 
@@ -81,7 +82,7 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
                       )}
                     >
                       {canSort ? (
-                        <Tooltip content="Click to sort column" side="top">
+                        <Tooltip content={isKm ? 'ចុចដើម្បីតម្រៀបជួរឈរ' : 'Click to sort column'} side="top">
                           <span className="inline-flex items-center gap-1.5">
                             <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
                             {sorted === 'asc' ? (
@@ -135,7 +136,7 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
             {tCommon('page')} {pageIndex + 1} {tCommon('of')} {Math.max(1, table.getPageCount())}
           </span>
           <div className="hidden items-center gap-1.5 sm:flex">
-            <span>Rows:</span>
+            <span>{isKm ? 'ជួរ៖' : 'Rows:'}</span>
             <Select
               value={String(pageSize)}
               onChange={(val) => table.setPageSize(Number(val))}

@@ -19,6 +19,48 @@ services:
       timeout: 5s
       retries: 5
 
+  pg_backup:
+    image: postgres:16-alpine
+    container_name: sme_erp_pg_backup
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-sme_erp_prod}
+      PGUSER: ${POSTGRES_USER:-erp_app}
+      PGPASSWORD: ${DB_PASSWORD:-erp_secret_change_me}
+      TZ: ${DEFAULT_TZ:-Asia/Phnom_Penh}
+    volumes:
+      - pg_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /backups
+        while true; do
+          TS=$$(date +%Y%m%d_%H%M%S)
+          OUT="/backups/prod_$${TS}.dump.gz"
+          RAW="/backups/prod_$${TS}.dump.raw"
+          find /backups -name "prod_*.dump.gz" -size -100c -delete
+          if pg_dump -Fc -f "$${RAW}" && [ -s "$${RAW}" ] && gzip -9 -c "$${RAW}" > "$${OUT}.tmp"; then
+            mv "$${OUT}.tmp" "$${OUT}"
+            cp -f "$${OUT}" /backups/latest.dump.gz
+            find /backups -name "prod_*.dump.gz" -mtime +14 -delete
+          else
+            rm -f "$${OUT}.tmp"
+          fi
+          rm -f "$${RAW}"
+          sleep 86400
+        done
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'prod_*.dump.gz' -size +100c | grep -q ."]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
   redis:
     image: redis:7.2-alpine
     container_name: sme_erp_redis
@@ -35,24 +77,22 @@ services:
       retries: 5
 
   minio:
-    profiles: ["object-storage"]
-    image: minio/minio:latest
+    image: bitnamilegacy/minio:latest
     container_name: sme_erp_minio
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin_change_me}
     volumes:
-      - minio_data:/data
+      - minio_data:/bitnami/minio/data
     ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   backend:
     build:
@@ -68,6 +108,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin_change_me}
       MINIO_BUCKET: ${MINIO_BUCKET:-sme-erp-docs}
+      BACKUP_DIR: /backups
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev_jwt_secret_key_change_in_production_32chars_min}
       JWT_ACCESS_TTL_MIN: ${JWT_ACCESS_TTL_MIN:-15}
       JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-7}
@@ -76,6 +117,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       BAKONG_API_URL: ${BAKONG_API_URL:-https://api-bakong.nbc.gov.kh}
       APP_ENV: ${APP_ENV:-production}
+    volumes:
+      - pg_backups:/backups
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -83,8 +126,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      minio:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -102,8 +147,12 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin_change_me}
+      MINIO_BUCKET: ${MINIO_BUCKET:-sme-erp-docs}
+      BACKUP_DIR: /backups
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev_jwt_secret_key_change_in_production_32chars_min}
       TZ: ${DEFAULT_TZ:-Asia/Phnom_Penh}
+    volumes:
+      - pg_backups:/backups
     depends_on:
       backend:
         condition: service_healthy
@@ -122,6 +171,11 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
 
   nginx:
     image: nginx:1.26-alpine
@@ -190,8 +244,17 @@ services:
     depends_on:
       - prometheus
 
+  loki:
+    image: grafana/loki:3.1.0
+    container_name: sme_erp_loki
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:3100"
+
 volumes:
   pg_data: {}
+  pg_backups: {}
   redis_data: {}
   minio_data: {}
   prometheus_data: {}

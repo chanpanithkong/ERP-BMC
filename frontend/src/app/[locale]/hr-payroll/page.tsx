@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { FileText, Wallet } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -35,6 +35,7 @@ interface PayRunRow {
 }
 
 export default function HrPayrollPage() {
+  const isKm = useLocale() === 'km';
   const t = useTranslations('pages.hrPayroll');
   const tCommon = useTranslations('common');
   const qc = useQueryClient();
@@ -127,16 +128,18 @@ export default function HrPayrollPage() {
         </div>
 
         <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
-          <h3 className="text-sm font-semibold">Employee Payslips (Bilingual PDF)</h3>
+          <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ប័ណ្ណបើកប្រាក់ខែបុគ្គលិក (PDF ពីរភាសា)' : 'Employee Payslips (Bilingual PDF)'}</h3>
           {!payslips || payslips.length === 0 ? (
-            <p className="text-muted-foreground">Compute a payroll run to generate employee payslips.</p>
+            <p className="text-muted-foreground">{isKm ? 'គណនាដំណើរការបើកប្រាក់ខែ ដើម្បីបង្កើតប័ណ្ណបើកប្រាក់ខែបុគ្គលិក។' : 'Compute a payroll run to generate employee payslips.'}</p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {payslips.slice(0, 12).map((s) => (
                 <div key={s.id} className="flex items-center justify-between rounded-lg border px-3 py-2">
                   <div>
                     <p className="font-medium">{s.emp_code} — {s.full_name_en}</p>
-                    <p className="text-muted-foreground font-mono">Net ${s.net_pay_base} · ToS {Number(s.tos_khr).toLocaleString()} KHR</p>
+                    <p className="text-muted-foreground font-mono">
+                      {isKm ? 'សុទ្ធ' : 'Net'} ${s.net_pay_base} · {isKm ? 'ពន្ធប្រាក់បៀវត្ស' : 'ToS'} {Number(s.tos_khr).toLocaleString()} KHR
+                    </p>
                   </div>
                   <Button
                     size="sm"
@@ -153,30 +156,30 @@ export default function HrPayrollPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
-            <h3 className="text-sm font-semibold">Cambodia Statutory NSSF & ToS Config</h3>
+            <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ការកំណត់ ប.ស.ស. និងពន្ធប្រាក់បៀវត្សកម្ពុជា' : 'Cambodia Statutory NSSF & ToS Config'}</h3>
             {statutory?.map((s) => (
               <div key={s.id} className="space-y-1">
-                <p className="font-medium">{s.config_name} (Effective: {s.effective_from})</p>
+                <p className="font-medium">{s.config_name} ({isKm ? 'មានប្រសិទ្ធភាព៖' : 'Effective:'} {s.effective_from})</p>
                 <p className="text-muted-foreground">
-                  NSSF Floor: {Number(s.nssf_wage_floor_khr).toLocaleString()} KHR · Ceiling: {Number(s.nssf_wage_ceiling_khr).toLocaleString()} KHR · Dependent Rebate: {Number(s.tos_dependent_relief_khr).toLocaleString()} KHR
+                  {isKm ? 'កម្រិតទាប ប.ស.ស.៖' : 'NSSF Floor:'} {Number(s.nssf_wage_floor_khr).toLocaleString()} KHR · {isKm ? 'កម្រិតខ្ពស់៖' : 'Ceiling:'} {Number(s.nssf_wage_ceiling_khr).toLocaleString()} KHR · {isKm ? 'ប្រាក់កាត់បន្ថយបន្ទុកគ្រួសារ៖' : 'Dependent Rebate:'} {Number(s.tos_dependent_relief_khr).toLocaleString()} KHR
                 </p>
                 <p className="text-muted-foreground">
-                  NSSF Rates: Occ Risk {s.nssf_occ_risk_er_pct}% ER · Health {s.nssf_health_er_pct}% ER · Pension {s.nssf_pension_ee_pct}% EE / {s.nssf_pension_er_pct}% ER
+                  {isKm ? 'អត្រា ប.ស.ស.៖ ហានិភ័យការងារ' : 'NSSF Rates: Occ Risk'} {s.nssf_occ_risk_er_pct}% ER · {isKm ? 'ថែទាំសុខភាព' : 'Health'} {s.nssf_health_er_pct}% ER · {isKm ? 'សោធននិវត្តន៍' : 'Pension'} {s.nssf_pension_ee_pct}% EE / {s.nssf_pension_er_pct}% ER
                 </p>
               </div>
             ))}
           </div>
           <div className="rounded-xl border bg-card p-4 text-xs space-y-2">
-            <h3 className="text-sm font-semibold">Public Holidays Calendar ({holidays?.length || 0})</h3>
+            <h3 className="text-sm font-semibold khmer-safe">{isKm ? 'ប្រតិទិនថ្ងៃឈប់សម្រាកសាធារណៈ' : 'Public Holidays Calendar'} ({holidays?.length || 0})</h3>
             {holidays?.length ? (
               holidays.map((h) => (
                 <div key={h.id} className="flex justify-between border-b py-1 last:border-0">
-                  <span>{h.name_en} ({h.name_km})</span>
+                  <span>{isKm ? `${h.name_km} (${h.name_en})` : `${h.name_en} (${h.name_km})`}</span>
                   <span className="font-mono">{h.holiday_date}</span>
                 </div>
               ))
             ) : (
-              <p className="text-muted-foreground">No holidays configured yet.</p>
+              <p className="text-muted-foreground">{isKm ? 'មិនទាន់មានថ្ងៃឈប់សម្រាកត្រូវបានកំណត់នៅឡើយទេ។' : 'No holidays configured yet.'}</p>
             )}
           </div>
         </div>

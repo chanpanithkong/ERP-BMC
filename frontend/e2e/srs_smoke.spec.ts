@@ -39,11 +39,29 @@ test.describe('ICT BMC SME-ERP — GMS-BMC UI, NFR & SRS E2E Workflows', () => {
     await textInputs.nth(1).fill('Sokha Tester');
     await page.locator('form button[type="submit"]').click();
     await expect(page.locator('body')).toContainText(/created successfully/i, { timeout: 10000 });
+    await page.locator('main input').first().fill(leadCompany);
     await expect(page.locator('body')).toContainText(leadCompany, { timeout: 10000 });
 
     await page.getByRole('link', { name: /Detail/i }).first().click();
     await page.waitForURL(/\/en\/crm\/leads\/[0-9a-f-]+/i, { timeout: 10000 });
     await expect(page.locator('body')).toContainText(/Detail View/i);
+    await expect(page.getByTestId('document-chatter')).toContainText(/Document Chatter/i);
+    await page.getByTestId('document-chatter').locator('textarea').fill('E2E Chatter check @admin');
+    await page.getByTestId('document-chatter').getByRole('button', { name: /Post/i }).click();
+    await expect(page.getByTestId('document-chatter')).toContainText(/E2E Chatter check @admin/i, { timeout: 10000 });
+
+    // 3b. Verify CRM Kanban, Projects Gantt + Task Kanban, & Peachtree Importer
+    await page.goto('/en/crm/opportunities');
+    await expect(page.locator('main')).toContainText(/Sales Pipeline/i);
+    await expect(page.locator('[data-kanban-col="QUALIFIED"]')).toBeVisible();
+
+    await page.goto('/en/projects');
+    await expect(page.getByTestId('gantt-timeline')).toBeVisible();
+    await page.getByRole('button', { name: /Task Kanban/i }).click();
+    await expect(page.locator('[data-kanban-col="todo"]')).toBeVisible();
+
+    await page.goto('/en/admin/imports');
+    await expect(page.locator('main')).toContainText(/Peachtree \.ptb Backup Unpacker/i);
 
     // 4. Test Interactive Cross-Role RBAC Matrix (/en/admin/roles) across all 3 modes
     await page.goto('/en/admin/roles');
@@ -67,21 +85,96 @@ test.describe('ICT BMC SME-ERP — GMS-BMC UI, NFR & SRS E2E Workflows', () => {
     await page.waitForURL(/\/en\/admin$/, { timeout: 10000 });
     const afterScrollTop = await leftNav.evaluate((el) => el.scrollTop);
     expect(afterScrollTop).toBe(beforeScrollTop);
+    await expect(page.locator('main')).toContainText(/MINIO: UP/i);
+    await expect(page.locator('main')).toContainText(/PG_BACKUP: UP/i);
 
-    // 6. Test User Profile Display Menu -> Dark Mode Toggle & Zero-FOUC Persistence
+    // 6. Verify page-level dropdown buttons (<NativeSelect>, <Select>, <DropdownButton>) use custom popover menus (zero raw <select>)
     await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('select')).toHaveCount(0);
+    await page.goto('/en/approvals');
+    await expect(page.locator('select')).toHaveCount(0);
+    const docTypeDropdown = page.locator('main button[aria-haspopup="listbox"]').first();
+    await docTypeDropdown.click();
+    await expect(page.getByRole('listbox')).toContainText(/SALES_ORDER/i);
+    await page.getByRole('option', { name: 'SALES_ORDER' }).click();
+    await expect(docTypeDropdown).toContainText(/SALES_ORDER/i);
+
+    await page.goto('/en/reports');
+    await expect(page.getByRole('button', { name: /Report Explorer/i })).toBeVisible();
+    await page.getByRole('button', { name: /Double-Entry Journal/i }).click();
+    await expect(page.locator('main')).toContainText(/BALANCED/i);
+    await page.getByRole('button', { name: /Report Explorer/i }).click();
+    const exportDropdown = page.getByRole('button', { name: /Export/i }).first();
+    await exportDropdown.click();
+    await expect(page.getByRole('menu')).toContainText(/Export PDF Document/i);
+    await page.keyboard.press('Escape');
+
+    // Verify Account Security Active Sessions & Login History UI
+    await page.goto('/en/account/security');
+    await expect(page.locator('main')).toContainText(/Active & Recent Refresh Sessions/i);
+    await expect(page.locator('main')).toContainText(/Recent Login & Security Activity/i);
+
+    // 7. Test User Profile Display Menu -> Dark Mode Toggle & Zero-FOUC Persistence
     await page.getByRole('button', { name: /User profile and display preferences/i }).click();
     await page.getByRole('button', { name: /Dark/i }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
-    // 6. Test SRS Enterprise Modules & Khmer (KM) Locale Typography
+    // 8. Test SRS Enterprise Modules & Khmer (KM) Locale Typography
     await page.goto('/en/purchasing/requests');
     await expect(page.locator('body')).toContainText(/Purchase Requests/i);
 
-    await page.goto('/km/dashboard');
+    await page.goto('/km/admin/roles');
     await expect(page.locator('html')).toHaveAttribute('lang', 'km');
-    await expect(page.locator('body')).toBeVisible();
+    await expect(page.locator('main')).toContainText(/តារាងម៉ាទ្រីស/i);
+
+    await page.goto('/km/warehouse');
+    await expect(page.locator('main')).toContainText(/បង្កើតការរាប់ស្តុកថ្មី/i);
+
+    await page.goto('/km/hr-payroll');
+    await expect(page.locator('main')).toContainText(/ប័ណ្ណបើកប្រាក់ខែបុគ្គលិក/i);
+
+    await page.goto('/km/accounting');
+    await expect(page.locator('main')).toContainText(/គណនេយ្យ|អត្រាប្តូរប្រាក់បិទបញ្ជី/i);
+
+    await page.goto('/km/notifications');
+    await expect(page.locator('main')).toContainText(/ការជូនដំណឹងថ្មីៗ/i);
+  });
+
+  test('RBAC sidebar hides restricted modules for cashier role', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/en/login');
+    await page.fill('input[name="username_or_email"]', 'cashier');
+    await page.fill('input[name="password"]', 'Cashier@2026!');
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(/\/en\/dashboard/, { timeout: 15000 });
+
+    const sidebar = page.locator('aside[data-slot="sidebar"] nav[aria-label="Main"]');
+    await expect(sidebar.locator('a[href$="/pos"]')).toBeVisible();
+    await expect(sidebar.locator('a[href$="/crm"]')).toBeVisible();
+    await expect(sidebar.locator('a[href$="/platform/tenants"]')).toHaveCount(0);
+    await expect(sidebar.locator('a[href$="/admin"]')).toHaveCount(0);
+  });
+
+  test('accountant computes Cambodia GDT tax form and runs Open-Banking live sync', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/en/login');
+    await page.fill('input[name="username_or_email"]', 'accountant');
+    await page.fill('input[name="password"]', 'Acct@2026!');
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(/\/en\/dashboard/, { timeout: 15000 });
+
+    await page.goto('/en/accounting/tax');
+    await expect(page.locator('main')).toContainText(/Cambodia GDT Tax Forms/i);
+    await page.getByRole('button', { name: /Compute GDT Form/i }).click();
+    await expect(page.locator('main')).toContainText(/Output VAT|Net VAT Payable/i, { timeout: 10000 });
+
+    await page.goto('/en/cash/reconciliation');
+    await expect(page.locator('main')).toContainText(/Live Open-Banking Statement Sync/i);
+    await page.getByRole('button', { name: /\+ Connect Feed/i }).click();
+    await expect(page.locator('main')).toContainText(/ABA_OPEN_API/i, { timeout: 10000 });
+    await page.getByRole('button', { name: /Sync Live Feed/i }).first().click();
+    await expect(page.locator('main')).toContainText(/auto-matched/i, { timeout: 10000 });
   });
 });

@@ -85,17 +85,34 @@ const ACCENTS: Record<AccentName, string> = {
   slate: 'oklch(0.42 0.04 255)',
 };
 
-const DOC_PREFIX_ROUTES: Array<{ prefix: string; href: string; label: string }> = [
-  { prefix: 'INV-', href: '/sales/invoices', label: 'Sales Tax Invoices' },
-  { prefix: 'SO-', href: '/sales/orders', label: 'Sales Orders' },
-  { prefix: 'PO-', href: '/purchasing/orders', label: 'Purchase Orders' },
-  { prefix: 'PR-', href: '/purchasing/requests', label: 'Purchase Requisitions' },
-  { prefix: 'GRN-', href: '/inventory/receipts', label: 'Goods Receipts' },
-  { prefix: 'JE-', href: '/accounting/journals', label: 'Journal Entries' },
-  { prefix: 'EMP-', href: '/hr/employees', label: 'HR Employees' },
-  { prefix: 'LEAD-', href: '/crm/leads', label: 'CRM Leads' },
-  { prefix: 'WO-', href: '/manufacturing/work-orders', label: 'Manufacturing Work Orders' },
+const DOC_PREFIX_ROUTES: Array<{ prefix: string; href: string; label: string; labelKm: string }> = [
+  { prefix: 'INV-', href: '/sales/invoices', label: 'Sales Tax Invoices', labelKm: 'វិក្កយបត្រអាករលក់' },
+  { prefix: 'SO-', href: '/sales/orders', label: 'Sales Orders', labelKm: 'ការបញ្ជាលក់' },
+  { prefix: 'PO-', href: '/purchasing/orders', label: 'Purchase Orders', labelKm: 'ការបញ្ជាទិញ' },
+  { prefix: 'PR-', href: '/purchasing/requests', label: 'Purchase Requisitions', labelKm: 'សំណើបញ្ជាទិញ' },
+  { prefix: 'GRN-', href: '/inventory/receipts', label: 'Goods Receipts', labelKm: 'ការទទួលទំនិញ' },
+  { prefix: 'JE-', href: '/accounting/journals', label: 'Journal Entries', labelKm: 'ទិនានុប្បវត្តិគណនេយ្យ' },
+  { prefix: 'EMP-', href: '/hr/employees', label: 'HR Employees', labelKm: 'បុគ្គលិក' },
+  { prefix: 'LEAD-', href: '/crm/leads', label: 'CRM Leads', labelKm: 'អតិថិជនសក្តានុពល' },
+  { prefix: 'WO-', href: '/manufacturing/work-orders', label: 'Manufacturing Work Orders', labelKm: 'បញ្ជាផលិតកម្ម' },
 ];
+
+/**
+ * RBAC UI permission check aligned with backend/app/core/rbac.py SRS_MODULE_ALIASES.
+ */
+function canAccessModule(
+  user: ReturnType<typeof getStoredUser>,
+  prefixes: string[],
+  alwaysAllow = false
+): boolean {
+  if (!user) return false;
+  if (alwaysAllow) return true;
+  if (user.roles?.includes('SUPER_ADMIN') || user.permissions?.includes('*')) return true;
+  const perms = user.permissions || [];
+  return perms.some((perm) =>
+    prefixes.some((px) => perm === px || perm.startsWith(`${px}.`) || perm.startsWith(`${px}:`))
+  );
+}
 
 function useDismissPopover(
   open: boolean,
@@ -279,107 +296,120 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const navGroups = useMemo(
-    () => [
+  const navGroups = useMemo(() => {
+    const raw = [
       {
         key: 'overview',
         label: t('shell.sections.overview'),
         items: [
-          { href: '/dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
-          { href: '/approvals', label: t('nav.approvals'), icon: CheckSquare },
-          { href: '/notifications', label: t('nav.notifications'), icon: Bell },
+          { href: '/dashboard', label: t('nav.dashboard'), icon: LayoutDashboard, perms: ['dashboard', 'dsh'], always: true },
+          { href: '/approvals', label: t('nav.approvals'), icon: CheckSquare, perms: ['approvals', 'workflow', 'wf'] },
+          { href: '/notifications', label: t('nav.notifications'), icon: Bell, perms: ['docs', 'ntf', 'notifications'], always: true },
         ],
       },
       {
         key: 'commercial',
         label: t('shell.sections.commercial'),
         items: [
-          { href: '/pos', label: t('nav.pos'), icon: Store },
-          { href: '/sales', label: t('nav.sales'), icon: ShoppingCart },
-          { href: '/crm', label: t('nav.crm'), icon: Users },
+          { href: '/pos', label: t('nav.pos'), icon: Store, perms: ['pos'] },
+          { href: '/sales', label: t('nav.sales'), icon: ShoppingCart, perms: ['sales', 'sal'] },
+          { href: '/crm', label: t('nav.crm'), icon: Users, perms: ['crm'] },
         ],
       },
       {
         key: 'supply',
         label: t('shell.sections.supply'),
         items: [
-          { href: '/purchasing', label: t('nav.purchasing'), icon: ShoppingBag },
-          { href: '/inventory', label: t('nav.inventory'), icon: Package },
-          { href: '/warehouse', label: t('nav.warehouse'), icon: Warehouse },
-          { href: '/master-data', label: t('nav.masterData'), icon: BookOpen },
+          { href: '/purchasing', label: t('nav.purchasing'), icon: ShoppingBag, perms: ['purchasing', 'pur'] },
+          { href: '/inventory', label: t('nav.inventory'), icon: Package, perms: ['inventory', 'inv'] },
+          { href: '/warehouse', label: t('nav.warehouse'), icon: Warehouse, perms: ['wms', 'warehouse'] },
+          { href: '/master-data', label: t('nav.masterData'), icon: BookOpen, perms: ['mdm', 'master'] },
         ],
       },
       {
         key: 'finance',
         label: t('shell.sections.finance'),
         items: [
-          { href: '/accounting', label: t('nav.accounting'), icon: Calculator },
-          { href: '/receivables', label: t('nav.receivables'), icon: ArrowDownUp },
-          { href: '/payables', label: t('nav.payables'), icon: CreditCard },
-          { href: '/cash', label: t('nav.cash'), icon: Landmark },
-          { href: '/assets', label: t('nav.assets'), icon: Layers },
-          { href: '/hr-payroll', label: t('nav.hrPayroll'), icon: Wallet },
-          { href: '/expenses', label: t('nav.expenses'), icon: Receipt },
+          { href: '/accounting', label: t('nav.accounting'), icon: Calculator, perms: ['accounting', 'gl'] },
+          { href: '/receivables', label: t('nav.receivables'), icon: ArrowDownUp, perms: ['receivables', 'ar'] },
+          { href: '/payables', label: t('nav.payables'), icon: CreditCard, perms: ['payables', 'ap'] },
+          { href: '/cash', label: t('nav.cash'), icon: Landmark, perms: ['cash', 'banking', 'csh'] },
+          { href: '/assets', label: t('nav.assets'), icon: Layers, perms: ['fixed_assets', 'assets', 'fa'] },
+          { href: '/hr-payroll', label: t('nav.hrPayroll'), icon: Wallet, perms: ['hr', 'payroll', 'pay'] },
+          { href: '/expenses', label: t('nav.expenses'), icon: Receipt, perms: ['expenses', 'exp'] },
         ],
       },
       {
         key: 'governance',
         label: t('shell.sections.governance'),
         items: [
-          { href: '/reports', label: t('nav.reports'), icon: FileBarChart2 },
-          { href: '/enterprise', label: t('nav.enterpriseOpt'), icon: Cpu },
-          { href: '/org', label: t('nav.org'), icon: Building2 },
-          { href: '/admin/roles', label: locale === 'km' ? 'តារាងសិទ្ធិ RBAC' : 'RBAC Matrix', icon: ShieldCheck },
-          { href: '/admin', label: t('nav.admin'), icon: Settings },
-          { href: '/account/security', label: t('nav.security'), icon: Lock },
-          { href: '/platform/tenants', label: t('nav.platform'), icon: Globe },
+          { href: '/reports', label: t('nav.reports'), icon: FileBarChart2, perms: ['reports', 'rpt'] },
+          { href: '/enterprise', label: t('nav.enterpriseOpt'), icon: Cpu, perms: ['mfg', 'manufacturing', 'projects', 'prj'] },
+          { href: '/org', label: t('nav.org'), icon: Building2, perms: ['org'] },
+          { href: '/admin/roles', label: locale === 'km' ? 'តារាងសិទ្ធិ RBAC' : 'RBAC Matrix', icon: ShieldCheck, perms: ['iam', 'auth'] },
+          { href: '/admin', label: t('nav.admin'), icon: Settings, perms: ['system', 'adm', 'iam'] },
+          { href: '/account/security', label: t('nav.security'), icon: Lock, perms: ['auth'], always: true },
+          { href: '/platform/tenants', label: t('nav.platform'), icon: Globe, perms: ['platform', 'system'] },
         ],
       },
-    ],
-    [t, locale]
-  );
+    ];
+    if (!user) return raw;
+    return raw
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((it) => canAccessModule(user, it.perms, Boolean(it.always))),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [t, locale, user]);
 
-  const quickCreateLinks = useMemo(
-    () => [
+  const quickCreateLinks = useMemo(() => {
+    const raw = [
       {
         href: '/crm/leads/new',
         label: locale === 'km' ? 'បង្កើតអតិថិជនសក្តានុពល (CRM)' : 'New CRM Lead',
         sub: 'UI-CRM-01',
         icon: Users,
+        perms: ['crm'],
       },
       {
         href: '/sales/orders/new',
         label: locale === 'km' ? 'បង្កើតបញ្ជាលក់ថ្មី' : 'New Sales Order',
         sub: 'UI-SAL-01',
         icon: ShoppingCart,
+        perms: ['sales', 'sal'],
       },
       {
         href: '/purchasing/requests/new',
         label: locale === 'km' ? 'បង្កើតសំណើទិញ (PR)' : 'New Purchase Request',
         sub: 'UI-PUR-01',
         icon: ShoppingBag,
+        perms: ['purchasing', 'pur'],
       },
       {
         href: '/pos',
         label: locale === 'km' ? 'បើកបញ្ជរលក់ POS / KHQR' : 'Open POS Terminal',
         sub: 'UI-POS-01',
         icon: Store,
+        perms: ['pos'],
       },
       {
         href: '/accounting/journals/new',
         label: locale === 'km' ? 'បង្កើតទិនានុប្បវត្តិគណនេយ្យ' : 'New Journal Entry',
         sub: 'UI-ACC-02',
         icon: Calculator,
+        perms: ['accounting', 'gl'],
       },
       {
         href: '/hr/employees/new',
         label: locale === 'km' ? 'ចុះឈ្មោះបុគ្គលិកថ្មី' : 'New Employee Record',
         sub: 'UI-HR-01',
         icon: Building2,
+        perms: ['hr'],
       },
-    ],
-    [locale]
-  );
+    ];
+    if (!user) return raw;
+    return raw.filter((it) => canAccessModule(user, it.perms));
+  }, [locale, user]);
 
   const flatItems = useMemo(
     () => navGroups.flatMap((g) => g.items.map((i) => ({ ...i, section: g.label }))),
@@ -387,8 +417,35 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
   );
 
   const searchItems = useMemo(() => {
+    const modPrefixForSrs = (route: string): string[] => {
+      if (route.startsWith('/admin/roles') || route.startsWith('/admin/users') || route.startsWith('/admin/user-roles')) return ['iam', 'auth'];
+      if (route.startsWith('/admin')) return ['system', 'adm', 'iam'];
+      if (route.startsWith('/org')) return ['org'];
+      if (route.startsWith('/master') || route.startsWith('/mdm')) return ['mdm', 'master'];
+      if (route.startsWith('/crm')) return ['crm'];
+      if (route.startsWith('/sales')) return ['sales', 'sal'];
+      if (route.startsWith('/purchasing')) return ['purchasing', 'pur'];
+      if (route.startsWith('/pos')) return ['pos'];
+      if (route.startsWith('/inventory')) return ['inventory', 'inv'];
+      if (route.startsWith('/warehouse')) return ['wms', 'warehouse'];
+      if (route.startsWith('/manufacturing')) return ['mfg', 'manufacturing'];
+      if (route.startsWith('/projects')) return ['projects', 'prj'];
+      if (route.startsWith('/accounting')) return ['accounting', 'gl'];
+      if (route.startsWith('/receivables')) return ['receivables', 'ar'];
+      if (route.startsWith('/payables')) return ['payables', 'ap'];
+      if (route.startsWith('/cash')) return ['cash', 'banking', 'csh'];
+      if (route.startsWith('/hr')) return ['hr'];
+      if (route.startsWith('/payroll')) return ['payroll', 'pay'];
+      if (route.startsWith('/fixed-assets') || route.startsWith('/assets')) return ['fixed_assets', 'assets', 'fa'];
+      if (route.startsWith('/expenses')) return ['expenses', 'exp'];
+      if (route.startsWith('/approvals')) return ['approvals', 'workflow', 'wf'];
+      if (route.startsWith('/reports')) return ['reports', 'rpt'];
+      if (route.startsWith('/platform')) return ['platform', 'system'];
+      return ['dashboard'];
+    };
     const srsEntries = Object.values(SRS_SCREENS)
       .filter((s) => !flatItems.some((f) => f.href === s.route))
+      .filter((s) => !user || canAccessModule(user, modPrefixForSrs(s.route)))
       .map((s) => ({
         href: s.route,
         label: locale === 'km' ? `${s.titleKm} (${s.id})` : `${s.titleEn} (${s.id})`,
@@ -396,7 +453,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
         section: s.module,
       }));
     return [...flatItems, ...srsEntries];
-  }, [flatItems, locale]);
+  }, [flatItems, locale, user]);
 
   const docJumpHit = useMemo(() => {
     const upper = paletteQuery.trim().toUpperCase();
@@ -771,6 +828,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {/* + Quick Create Primary Header Dropdown */}
+              {quickCreateLinks.length > 0 && (
               <div className="relative" ref={quickRef}>
                 <Tooltip content="Quick-create ERP transactions & records" side="bottom">
                   <button
@@ -816,6 +874,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Active USD/KHR Exchange Rate Pill */}
               <Tooltip content="Active NBC / GDT Dual-Currency Exchange Rate (USD → KHR)" side="bottom">
@@ -1205,14 +1264,16 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
 
                       <div className="h-px bg-border" />
                       <div className="space-y-0.5 p-1.5">
-                        <Link
-                          href="/admin/roles"
-                          onClick={() => setUserMenuOpen(false)}
-                          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium text-foreground hover:bg-accent"
-                        >
-                          <ShieldCheck className="size-4 text-primary" />
-                          <span>Roles & RBAC Matrix</span>
-                        </Link>
+                        {canAccessModule(user, ['iam', 'auth']) && (
+                          <Link
+                            href="/admin/roles"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium text-foreground hover:bg-accent"
+                          >
+                            <ShieldCheck className="size-4 text-primary" />
+                            <span>{locale === 'km' ? 'តារាងសិទ្ធិ RBAC (២២ តួនាទី)' : 'Roles & RBAC Matrix'}</span>
+                          </Link>
+                        )}
                         <Link
                           href="/account/security"
                           onClick={() => setUserMenuOpen(false)}
@@ -1248,7 +1309,11 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         title={locale === 'km' ? 'ស្វែងរកម៉ូឌុល និងឯកសាររហ័ស' : 'Command Palette & Document Jump'}
-        description="Jump to any of the 103 SRS screens or type a document prefix (INV-, SO-, PO-, PR-, JE-, EMP-)"
+        description={
+          locale === 'km'
+            ? 'ស្វែងរកអេក្រង់ទាំង ១០៣ ឬវាយលេខកូដឯកសារ (INV-, SO-, PO-, PR-, JE-, EMP-)'
+            : 'Jump to any of the 103 SRS screens or type a document prefix (INV-, SO-, PO-, PR-, JE-, EMP-)'
+        }
         size="md"
       >
         <div className="space-y-3">
@@ -1269,7 +1334,11 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                   }
                 }
               }}
-              placeholder="Search modules, SRS IDs (e.g. UI-SAL-01), or document numbers (INV-2026-0001)..."
+              placeholder={
+                locale === 'km'
+                  ? 'ស្វែងរកម៉ូឌុល លេខកូដ UI ឬលេខឯកសារ (INV-2026-0001)...'
+                  : 'Search modules, SRS IDs (e.g. UI-SAL-01), or document numbers (INV-2026-0001)...'
+              }
               className="flex h-10 w-full rounded-xl border border-input bg-background pl-10 pr-4 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
             />
           </div>
@@ -1285,7 +1354,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
             >
               <div>
                 <div className="font-semibold text-primary">
-                  Jump to {docJumpHit.label} for &ldquo;{paletteQuery.trim()}&rdquo;
+                  {locale === 'km' ? docJumpHit.labelKm : `Jump to ${docJumpHit.label}`} &mdash; &ldquo;{paletteQuery.trim()}&rdquo;
                 </div>
                 <div className="font-mono text-[11px] text-muted-foreground">{docJumpHit.href}</div>
               </div>

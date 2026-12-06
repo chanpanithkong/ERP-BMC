@@ -214,19 +214,87 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 );
 Input.displayName = 'Input';
 
-export function NativeSelect({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+function nodeToText(node: React.ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(nodeToText).join('');
+  if (React.isValidElement(node)) {
+    return nodeToText((node.props as { children?: React.ReactNode }).children);
+  }
+  return '';
+}
+
+function extractSelectOptions(children: React.ReactNode): SelectOption[] {
+  const out: SelectOption[] = [];
+  const walk = (nodes: React.ReactNode) => {
+    React.Children.forEach(nodes, (child) => {
+      if (!React.isValidElement(child)) return;
+      const cProps = child.props as {
+        value?: string | number;
+        children?: React.ReactNode;
+      };
+      if (child.type === 'option') {
+        const label = nodeToText(cProps.children).trim();
+        const val = cProps.value !== undefined ? String(cProps.value) : label;
+        out.push({ value: val, label: label || val });
+      } else if (cProps.children) {
+        walk(cProps.children);
+      }
+    });
+  };
+  walk(children);
+  return out;
+}
+
+export function NativeSelect({
+  className,
+  children,
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  id,
+  name,
+  'aria-label': ariaLabel,
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const options = React.useMemo(() => extractSelectOptions(children), [children]);
+  const [internalVal, setInternalVal] = React.useState<string>(() =>
+    defaultValue !== undefined ? String(defaultValue) : ''
+  );
+
+  const isControlled = value !== undefined;
+  const rawVal = isControlled ? String(value) : internalVal;
+  const effectiveVal =
+    rawVal !== '' || options.some((o) => o.value === '')
+      ? rawVal
+      : options[0]?.value ?? '';
+
+  const handleSelect = (nextVal: string) => {
+    if (!isControlled) setInternalVal(nextVal);
+    if (onChange) {
+      const syntheticEvent = {
+        target: { value: nextVal, name: name ?? '' },
+        currentTarget: { value: nextVal, name: name ?? '' },
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      } as unknown as React.ChangeEvent<HTMLSelectElement>;
+      onChange(syntheticEvent);
+    }
+  };
+
   return (
     <div className="relative w-full">
-      <select
-        className={cn(
-          'flex h-9 w-full cursor-pointer rounded-lg border border-input bg-card pl-3 pr-8 text-sm text-foreground shadow-sm transition-colors hover:border-primary/40 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-50',
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      {name && <input type="hidden" name={name} value={effectiveVal} />}
+      <Select
+        id={id}
+        ariaLabel={ariaLabel}
+        value={effectiveVal}
+        onChange={handleSelect}
+        options={options}
+        disabled={disabled || options.length === 0}
+        placeholder={options.length === 0 ? 'No options' : 'Select...'}
+        className={className}
+      />
     </div>
   );
 }
@@ -246,6 +314,7 @@ export function Select({
   disabled,
   className,
   id,
+  ariaLabel,
 }: {
   value: string;
   onChange: (val: string) => void;
@@ -255,6 +324,7 @@ export function Select({
   disabled?: boolean;
   className?: string;
   id?: string;
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const [mounted, setMounted] = React.useState(false);
@@ -290,9 +360,9 @@ export function Select({
     if (!el || typeof window === 'undefined') return;
     const rect = el.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const estHeight = Math.min(options.length * 36 + (showSearch ? 48 : 12), 288);
+    const estHeight = Math.min(options.length * 38 + (showSearch ? 48 : 16), 296);
     const openUp = spaceBelow < estHeight && rect.top > spaceBelow;
-    const width = Math.max(rect.width, 180);
+    const width = Math.max(rect.width, 190);
     const left = Math.min(rect.left, Math.max(8, window.innerWidth - width - 8));
     if (openUp) {
       setPos({ bottom: window.innerHeight - rect.top + 6, left, width });
@@ -334,6 +404,7 @@ export function Select({
         id={id}
         type="button"
         disabled={disabled}
+        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => {
@@ -342,8 +413,8 @@ export function Select({
           setOpen((v) => !v);
         }}
         className={cn(
-          'inline-flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-left text-xs font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50',
-          open && 'border-ring ring-2 ring-ring/20',
+          'inline-flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 text-left text-xs font-medium text-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] transition-colors hover:border-primary/40 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50',
+          open && 'border-primary/50 ring-2 ring-ring/20',
           className
         )}
       >
@@ -353,7 +424,7 @@ export function Select({
         <ChevronDown
           className={cn(
             'size-3.5 shrink-0 text-muted-foreground transition-transform duration-150',
-            open && 'rotate-180 text-foreground'
+            open && 'rotate-180 text-primary'
           )}
         />
       </button>
@@ -370,10 +441,10 @@ export function Select({
               left: pos.left,
               width: pos.width,
             }}
-            className="fixed z-[115] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
+            className="fixed z-[115] overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
           >
             {showSearch && (
-              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
+              <div className="mb-1 flex items-center gap-2 rounded-lg border border-border bg-background/70 px-2.5 py-1.5">
                 <Search className="size-3.5 shrink-0 text-muted-foreground" />
                 <input
                   ref={searchRef}
@@ -384,7 +455,7 @@ export function Select({
                 />
               </div>
             )}
-            <div className="max-h-60 overflow-y-auto p-1 scrollbar-thin">
+            <div className="max-h-60 space-y-0.5 overflow-y-auto scrollbar-thin">
               {filtered.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-muted-foreground">No matching options</div>
               ) : (
@@ -401,7 +472,7 @@ export function Select({
                         setOpen(false);
                       }}
                       className={cn(
-                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
                         active
                           ? 'bg-accent font-semibold text-primary'
                           : 'text-popover-foreground hover:bg-muted/70'
@@ -417,6 +488,163 @@ export function Select({
                 })
               )}
             </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+export interface DropdownMenuItem {
+  key: string;
+  label: string;
+  sub?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  onSelect: () => void;
+  danger?: boolean;
+}
+
+export function DropdownButton({
+  label,
+  icon: Icon,
+  items,
+  variant = 'outline',
+  size = 'sm',
+  align = 'end',
+  className,
+}: {
+  label: React.ReactNode;
+  icon?: React.ComponentType<{ className?: string }>;
+  items: DropdownMenuItem[];
+  variant?: 'default' | 'primary' | 'outline' | 'secondary' | 'ghost';
+  size?: 'default' | 'sm' | 'xs';
+  align?: 'start' | 'end';
+  className?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
+  const [pos, setPos] = React.useState<{ top?: number; bottom?: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 210,
+  });
+  const btnRef = React.useRef<HTMLButtonElement | null>(null);
+  const popRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const updatePos = React.useCallback(() => {
+    const el = btnRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.max(rect.width, 200);
+    const estHeight = Math.min(items.length * 40 + 16, 280);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estHeight && rect.top > spaceBelow;
+    const rawLeft = align === 'end' ? rect.right - menuWidth : rect.left;
+    const left = Math.min(Math.max(8, rawLeft), Math.max(8, window.innerWidth - menuWidth - 8));
+    if (openUp) {
+      setPos({ bottom: window.innerHeight - rect.top + 6, left, width: menuWidth });
+    } else {
+      setPos({ top: rect.bottom + 6, left, width: menuWidth });
+    }
+  }, [align, items.length]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    updatePos();
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, updatePos]);
+
+  const variants: Record<string, string> = {
+    default: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92',
+    primary: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92',
+    outline: 'border border-border bg-card text-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] hover:border-primary/40 hover:bg-accent/50',
+    secondary: 'bg-secondary text-secondary-foreground hover:opacity-88',
+    ghost: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+  };
+  const sizes: Record<string, string> = {
+    default: 'h-9 px-3.5 text-xs rounded-lg',
+    sm: 'h-8 px-3 text-xs rounded-lg',
+    xs: 'h-7 px-2.5 text-xs rounded-md',
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          'inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30',
+          variants[variant],
+          sizes[size],
+          className
+        )}
+      >
+        {Icon && <Icon className="size-3.5 shrink-0" />}
+        <span>{label}</span>
+        <ChevronDown className={cn('size-3.5 shrink-0 opacity-75 transition-transform duration-150', open && 'rotate-180')} />
+      </button>
+
+      {mounted &&
+        open &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="menu"
+            style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width }}
+            className="fixed z-[115] space-y-0.5 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          >
+            {items.map((item) => {
+              const ItemIcon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    item.onSelect();
+                  }}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
+                    item.danger ? 'text-danger hover:bg-danger-soft/50' : 'text-foreground hover:bg-accent'
+                  )}
+                >
+                  {ItemIcon && (
+                    <span className={cn('grid size-6 shrink-0 place-items-center rounded-md', item.danger ? 'bg-danger-soft text-danger' : 'bg-accent text-primary')}>
+                      <ItemIcon className="size-3.5" />
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{item.label}</span>
+                    {item.sub && <span className="block truncate font-mono text-[10px] text-muted-foreground">{item.sub}</span>}
+                  </span>
+                </button>
+              );
+            })}
           </div>,
           document.body
         )}

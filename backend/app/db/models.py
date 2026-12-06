@@ -76,6 +76,7 @@ from app.modules.accounting.models import (  # noqa: F401
     AccBankAccount,
     AccBankReconciliation,
     AccBankStatementLine,
+    AccCambodiaTaxFiling,
     AccFiscalPeriod,
     AccFxRevaluationRun,
     AccJournalEntry,
@@ -87,6 +88,7 @@ from app.modules.accounting.models import (  # noqa: F401
     ArCollectionActivity,
     ArCustomerRefund,
     CashClosing,
+    CshBankConnection,
 )
 from app.modules.hr.models import (  # noqa: F401
     HrAttendanceLog,
@@ -128,6 +130,7 @@ from app.modules.projects.models import PrjProject, PrjTimesheet  # noqa: F401
 from app.modules.docs_notify.models import (  # noqa: F401
     DmsDocument,
     DmsTemplate,
+    DocChatterMessage,
     NtfDelivery,
     NtfNotification,
     NtfTemplate,

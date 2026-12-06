@@ -651,7 +651,7 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
     id: 'UI-INV-06',
     module: 'M09 Inventory',
     route: '/inventory/valuation',
-    titleEn: 'Inventory Valuation (FIFO / WAC)',
+    titleEn: 'Inventory Valuation (FIFO / LIFO / WAC)',
     titleKm: 'ការវាយតម្លៃស្តុក',
     apiEndpoint: '/inventory/valuation',
     columns: [

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { ShieldCheck } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
@@ -22,6 +22,7 @@ interface TenantRow {
 
 export default function PlatformTenantsPage() {
   const t = useTranslations('pages.platform');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -47,12 +48,12 @@ export default function PlatformTenantsPage() {
   });
 
   const cols: ColumnDef<TenantRow>[] = [
-    { accessorKey: 'code', header: 'Code' },
-    { accessorKey: 'name', header: 'Tenant Name' },
-    { accessorKey: 'plan_code', header: 'Plan' },
-    { accessorKey: 'max_companies', header: 'Max Companies' },
-    { accessorKey: 'max_users', header: 'Max Users' },
-    { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'code', header: isKm ? 'កូដ' : 'Code' },
+    { accessorKey: 'name', header: isKm ? 'ឈ្មោះអង្គភាព Tenant' : 'Tenant Name' },
+    { accessorKey: 'plan_code', header: isKm ? 'គម្រោង' : 'Plan' },
+    { accessorKey: 'max_companies', header: isKm ? 'ក្រុមហ៊ុនអតិបរមា' : 'Max Companies' },
+    { accessorKey: 'max_users', header: isKm ? 'អ្នកប្រើអតិបរមា' : 'Max Users' },
+    { accessorKey: 'status', header: isKm ? 'ស្ថានភាព' : 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ];
 
   return (
@@ -69,19 +70,19 @@ export default function PlatformTenantsPage() {
             }}
             className="grid gap-2 sm:grid-cols-4"
           >
-            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Tenant Code (e.g. ACME-KH)" required />
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tenant Organization Name" required />
+            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={isKm ? 'កូដ Tenant (ឧ. ACME-KH)' : 'Tenant Code (e.g. ACME-KH)'} required />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={isKm ? 'ឈ្មោះអង្គភាព Tenant' : 'Tenant Organization Name'} required />
             <NativeSelect value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
               <option value="STARTER">STARTER</option>
               <option value="GROWTH">GROWTH</option>
               <option value="ENTERPRISE">ENTERPRISE</option>
             </NativeSelect>
-            <Button type="submit" disabled={!code || !name || createTenant.isPending}>+ Provision Tenant</Button>
+            <Button type="submit" disabled={!code || !name || createTenant.isPending}>{isKm ? '+ បង្កើត Tenant' : '+ Provision Tenant'}</Button>
           </form>
         </Card>
         <Card>
-          <CardHeader><CardTitle>Tenant Isolation Registry</CardTitle></CardHeader>
-          <CardContent><DataTable data={tenants || []} columns={cols} searchPlaceholder="Search tenants..." /></CardContent>
+          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'បញ្ជី Tenant ឯករាជ្យតាមអង្គភាព' : 'Tenant Isolation Registry'}</CardTitle></CardHeader>
+          <CardContent><DataTable data={tenants || []} columns={cols} searchPlaceholder={isKm ? 'ស្វែងរក Tenant...' : 'Search tenants...'} /></CardContent>
         </Card>
       </div>
     </ErpShell>

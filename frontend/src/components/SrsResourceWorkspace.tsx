@@ -7,7 +7,7 @@ import { useLocale } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, DropdownButton, Input, PageHeader, Select, StatusBadge } from '@/components/ui/primitives';
 import { Link } from '@/i18n/routing';
 import { apiFetch, getStoredToken } from '@/lib/api';
 import { SRS_SCREENS } from '@/lib/srs-screens';
@@ -156,17 +156,27 @@ export function SrsResourceWorkspace({
               <ExternalLink className="size-3" />
               {locale === 'km' ? 'លម្អិត' : 'Detail'}
             </Link>
-            {(cfg.actions || []).map((act) => (
+            {(cfg.actions || []).length === 1 && (
               <Button
-                key={act.key}
-                size="sm"
-                variant={act.variant || 'outline'}
-                className="h-7 px-2 text-xs"
-                onClick={() => runAction(rid, act.key)}
+                size="xs"
+                variant={cfg.actions![0].variant || 'outline'}
+                onClick={() => runAction(rid, cfg.actions![0].key)}
               >
-                {locale === 'km' ? act.labelKm : act.labelEn}
+                {locale === 'km' ? cfg.actions![0].labelKm : cfg.actions![0].labelEn}
               </Button>
-            ))}
+            )}
+            {(cfg.actions || []).length > 1 && (
+              <DropdownButton
+                size="xs"
+                label={locale === 'km' ? 'សកម្មភាព' : 'Actions'}
+                items={(cfg.actions || []).map((act) => ({
+                  key: act.key,
+                  label: locale === 'km' ? act.labelKm : act.labelEn,
+                  danger: act.variant === 'destructive',
+                  onSelect: () => runAction(rid, act.key),
+                }))}
+              />
+            )}
             {cfg.pdfTemplate && (
               <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => openPdf(rid)}>
                 <FileText className="size-3" />
@@ -225,12 +235,24 @@ export function SrsResourceWorkspace({
                   <label className="text-xs font-medium text-muted-foreground">
                     {locale === 'km' ? f.labelKm : f.labelEn}
                   </label>
-                  <Input
-                    type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'}
-                    required={f.required}
-                    value={formState[f.key] ?? ''}
-                    onChange={(e) => setFormState((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                  />
+                  {f.type === 'boolean' ? (
+                    <Select
+                      value={formState[f.key] || 'true'}
+                      onChange={(val) => setFormState((prev) => ({ ...prev, [f.key]: val }))}
+                      searchable={false}
+                      options={[
+                        { value: 'true', label: locale === 'km' ? 'បាទ/ចាស (Yes)' : 'Yes (Active)' },
+                        { value: 'false', label: locale === 'km' ? 'ទេ (No)' : 'No (Inactive)' },
+                      ]}
+                    />
+                  ) : (
+                    <Input
+                      type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'}
+                      required={f.required}
+                      value={formState[f.key] ?? ''}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    />
+                  )}
                 </div>
               ))}
               <div className="flex items-end gap-2 md:col-span-3">

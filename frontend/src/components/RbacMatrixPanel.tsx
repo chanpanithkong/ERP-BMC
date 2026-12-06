@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Badge, Button, Input, Section, Tooltip } from '@/components/ui/primitives';
+import { useLocale } from 'next-intl';
 import { cn } from '@/lib/utils';
 
 export interface RbacRolePerm {
@@ -82,13 +83,13 @@ const DOMAIN_ORDER: Exclude<DomainCategory, 'ALL'>[] = [
   'Governance',
 ];
 
-const DOMAIN_LABEL: Record<DomainCategory, string> = {
-  ALL: 'All Modules',
-  Commercial: 'Commercial & POS',
-  SupplyChain: 'Supply Chain & WMS',
-  Finance: 'Finance & Accounting',
-  Workforce: 'HR & Payroll',
-  Governance: 'IAM & Governance',
+const DOMAIN_LABEL: Record<DomainCategory, { en: string; km: string }> = {
+  ALL: { en: 'All Modules', km: 'ម៉ូឌុលទាំងអស់' },
+  Commercial: { en: 'Commercial & POS', km: 'ពាណិជ្ជកម្ម និង POS' },
+  SupplyChain: { en: 'Supply Chain & WMS', km: 'ខ្សែសង្វាក់ផ្គត់ផ្គង់ និង WMS' },
+  Finance: { en: 'Finance & Accounting', km: 'ហិរញ្ញវត្ថុ និងគណនេយ្យ' },
+  Workforce: { en: 'HR & Payroll', km: 'ធនធានមនុស្ស និងប្រាក់បៀវត្សរ៍' },
+  Governance: { en: 'IAM & Governance', km: 'សិទ្ធិ និងអភិបាលកិច្ច' },
 };
 
 const ROLE_ORDER: Record<string, number> = {
@@ -337,6 +338,7 @@ export function RbacMatrixPanel({
   canManage: boolean;
   onSavePermissions: (roleCode: string, permissions: RbacRolePerm[]) => Promise<void>;
 }) {
+  const isKm = useLocale() === 'km';
   const [viewMode, setViewMode] = useState<RbacViewMode>('matrix');
   const [domainFilter, setDomainFilter] = useState<DomainCategory>('ALL');
   const [query, setQuery] = useState('');
@@ -516,8 +518,12 @@ export function RbacMatrixPanel({
 
   return (
     <Section
-      title="Enterprise RBAC Capability Matrix"
-      description={`${orderedRoles.length} SRS v1.0 roles × ${allModules.length} functional ERP modules (617 granular permission codes)`}
+      title={isKm ? 'តារាងសិទ្ធិប្រើប្រាស់សហគ្រាស (RBAC Matrix)' : 'Enterprise RBAC Capability Matrix'}
+      description={
+        isKm
+          ? `តួនាទី ${orderedRoles.length} × ម៉ូឌុល ${allModules.length} (សិទ្ធិ ៦១៧ កូដ)`
+          : `${orderedRoles.length} SRS v1.0 roles × ${allModules.length} functional ERP modules (617 granular permission codes)`
+      }
       flush
       actions={
         <div className="flex flex-wrap items-center gap-2">
@@ -527,7 +533,7 @@ export function RbacMatrixPanel({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter modules..."
+                placeholder={isKm ? 'ស្វែងរកម៉ូឌុល...' : 'Filter modules...'}
                 className="h-8 pl-8 text-xs"
               />
             </div>
@@ -535,9 +541,9 @@ export function RbacMatrixPanel({
           <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs font-medium">
             {(
               [
-                { id: 'matrix', label: 'Matrix Grid', icon: Grid3X3 },
-                { id: 'editor', label: 'Role Editor', icon: SlidersHorizontal },
-                { id: 'directory', label: 'Directory', icon: List },
+                { id: 'matrix', label: isKm ? 'តារាងម៉ាទ្រីស' : 'Matrix Grid', icon: Grid3X3 },
+                { id: 'editor', label: isKm ? 'កែប្រែតួនាទី' : 'Role Editor', icon: SlidersHorizontal },
+                { id: 'directory', label: isKm ? 'បញ្ជីតួនាទី' : 'Directory', icon: List },
               ] as const
             ).map((m) => {
               const Icon = m.icon;
@@ -576,7 +582,13 @@ export function RbacMatrixPanel({
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 )}
               >
-                {dom === 'ALL' ? `All Modules (${allModules.length})` : DOMAIN_LABEL[dom]}
+                {dom === 'ALL'
+                  ? isKm
+                    ? `ម៉ូឌុលទាំងអស់ (${allModules.length})`
+                    : `All Modules (${allModules.length})`
+                  : isKm
+                  ? DOMAIN_LABEL[dom].km
+                  : DOMAIN_LABEL[dom].en}
               </button>
             ))}
           </div>
@@ -651,7 +663,7 @@ export function RbacMatrixPanel({
                           colSpan={1 + orderedRoles.length}
                           className="sticky left-0 px-4 py-1.5 text-[10px] font-bold tracking-wider text-muted-foreground uppercase"
                         >
-                          {DOMAIN_LABEL[domain]}
+                          {isKm ? DOMAIN_LABEL[domain].km : DOMAIN_LABEL[domain].en}
                         </td>
                       </tr>
                       {mods.map((mod) => {
@@ -929,7 +941,7 @@ export function RbacMatrixPanel({
                     <td className="px-4 py-3 text-right">
                       <Button size="sm" variant="outline" onClick={() => openRoleEditor(r.id)}>
                         {canManage ? <ShieldCheck className="size-3.5" /> : <Eye className="size-3.5" />}
-                        {canManage ? 'Edit Matrix' : 'Inspect'}
+                        {canManage ? (isKm ? 'កែប្រែសិទ្ធិ' : 'Edit Matrix') : isKm ? 'ពិនិត្យ' : 'Inspect'}
                       </Button>
                     </td>
                   </tr>

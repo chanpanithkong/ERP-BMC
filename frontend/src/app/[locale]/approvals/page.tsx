@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckSquare, Inbox, X } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Badge, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
@@ -21,6 +21,7 @@ interface PendingApproval {
 export default function ApprovalsPage() {
   const t = useTranslations('pages.approvals');
   const tCommon = useTranslations('common');
+  const isKm = useLocale() === 'km';
   const qc = useQueryClient();
   const [err, setErr] = useState('');
   const [ruleDocType, setRuleDocType] = useState('PURCHASE_ORDER');
@@ -114,7 +115,9 @@ export default function ApprovalsPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card className="p-4 space-y-3 text-xs">
-            <h2 className="text-sm font-semibold">Approval Matrix Rules ({rules?.length || 0})</h2>
+            <h2 className="text-sm font-semibold khmer-safe">
+              {isKm ? `ច្បាប់អនុម័តតាមលំដាប់ (${rules?.length || 0})` : `Approval Matrix Rules (${rules?.length || 0})`}
+            </h2>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -128,8 +131,8 @@ export default function ApprovalsPage() {
                 <option value="EXPENSE_CLAIM">EXPENSE_CLAIM</option>
                 <option value="PAYROLL_RUN">PAYROLL_RUN</option>
               </NativeSelect>
-              <Input value={ruleStep} onChange={(e) => setRuleStep(e.target.value)} placeholder="Step" />
-              <Input value={ruleMinAmt} onChange={(e) => setRuleMinAmt(e.target.value)} placeholder="Min ($)" />
+              <Input value={ruleStep} onChange={(e) => setRuleStep(e.target.value)} placeholder={isKm ? 'ជំហាន' : 'Step'} />
+              <Input value={ruleMinAmt} onChange={(e) => setRuleMinAmt(e.target.value)} placeholder={isKm ? 'អប្បបរមា ($)' : 'Min ($)'} />
               <NativeSelect value={ruleRole} onChange={(e) => setRuleRole(e.target.value)}>
                 <option value="BRANCH_MANAGER">BRANCH_MANAGER</option>
                 <option value="FINANCE_MANAGER">FINANCE_MANAGER</option>
@@ -137,7 +140,7 @@ export default function ApprovalsPage() {
                 <option value="BUSINESS_OWNER">BUSINESS_OWNER</option>
                 <option value="APPROVER">APPROVER</option>
               </NativeSelect>
-              <Button type="submit" size="sm">+ Add Rule</Button>
+              <Button type="submit" size="sm">{isKm ? '+ បន្ថែមច្បាប់' : '+ Add Rule'}</Button>
             </form>
             {rules?.length ? (
               rules.map((r) => (
@@ -147,11 +150,15 @@ export default function ApprovalsPage() {
                 </div>
               ))
             ) : (
-              <p className="text-muted-foreground">Default single-step SoD role routing active.</p>
+              <p className="text-muted-foreground khmer-safe">
+                {isKm ? 'ប្រព័ន្ធប្រើការបែងចែកភារកិច្ច SoD លំនាំដើម។' : 'Default single-step SoD role routing active.'}
+              </p>
             )}
           </Card>
           <Card className="p-4 space-y-2 text-xs">
-            <h2 className="text-sm font-semibold">Active Delegations ({delegations?.length || 0})</h2>
+            <h2 className="text-sm font-semibold khmer-safe">
+              {isKm ? `ការប្រគល់សិទ្ធិជំនួសសកម្ម (${delegations?.length || 0})` : `Active Delegations (${delegations?.length || 0})`}
+            </h2>
             {delegations?.length ? (
               delegations.map((d) => (
                 <div key={d.id} className="flex justify-between rounded border px-2.5 py-1.5">
