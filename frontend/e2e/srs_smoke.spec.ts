@@ -5,6 +5,7 @@ test.describe('ICT BMC SME-ERP — GMS-BMC UI, NFR & SRS E2E Workflows', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/en/login');
     await expect(page.getByRole('heading', { name: /Welcome back/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Forgot password/i })).toBeVisible();
 
     await page.fill('input[name="username_or_email"]', 'admin');
     await page.fill('input[name="password"]', 'Admin@2026!');
@@ -93,11 +94,16 @@ test.describe('ICT BMC SME-ERP — GMS-BMC UI, NFR & SRS E2E Workflows', () => {
     await expect(page.locator('select')).toHaveCount(0);
     await page.goto('/en/approvals');
     await expect(page.locator('select')).toHaveCount(0);
-    const docTypeDropdown = page.locator('main button[aria-haspopup="listbox"]').first();
+    await page.getByRole('button', { name: /Add Rule/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('select')).toHaveCount(0);
+    const docTypeDropdown = page.getByRole('dialog').locator('button[aria-haspopup="listbox"]').first();
     await docTypeDropdown.click();
     await expect(page.getByRole('listbox')).toContainText(/SALES_ORDER/i);
     await page.getByRole('option', { name: 'SALES_ORDER' }).click();
     await expect(docTypeDropdown).toContainText(/SALES_ORDER/i);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.goto('/en/reports');
     await expect(page.getByRole('button', { name: /Report Explorer/i })).toBeVisible();
@@ -176,5 +182,74 @@ test.describe('ICT BMC SME-ERP — GMS-BMC UI, NFR & SRS E2E Workflows', () => {
     await expect(page.locator('main')).toContainText(/ABA_OPEN_API/i, { timeout: 10000 });
     await page.getByRole('button', { name: /Sync Live Feed/i }).first().click();
     await expect(page.locator('main')).toContainText(/auto-matched/i, { timeout: 10000 });
+  });
+
+  test('admin creates user & role assignment and verifies multi-line SO, JE, Opening Balances & HR screens', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/en/login');
+    await page.fill('input[name="username_or_email"]', 'admin');
+    await page.fill('input[name="password"]', 'Admin@2026!');
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(/\/en\/dashboard/, { timeout: 15000 });
+
+    // 1. IAM Users UI (/en/admin/users)
+    await page.goto('/en/admin/users');
+    await expect(page.locator('main')).toContainText(/Users & Access Control/i);
+    await page.getByRole('button', { name: /New User/i }).click();
+    const uname = `e2euser_${Date.now().toString().slice(-6)}`;
+    const inputs = page.locator('main form input');
+    await inputs.nth(0).fill(uname);
+    await inputs.nth(1).fill(`${uname}@ictbmc.com`);
+    await inputs.nth(2).fill('StrongE2E!2026');
+    await inputs.nth(3).fill('E2E Test User');
+    await page.locator('main form button[type="submit"]').click();
+    await expect(page.locator('main')).toContainText(/User created and roles assigned/i, { timeout: 10000 });
+    await page.locator('main input').first().fill(uname);
+    await expect(page.locator('main')).toContainText(uname, { timeout: 10000 });
+
+    // 2. IAM User Roles (/en/admin/user-roles)
+    await page.goto('/en/admin/user-roles');
+    await expect(page.locator('main')).toContainText(/User Role Assignments/i);
+
+    // 3. Multi-Line Sales Order /new, Journal /new, Opening Balances Wizard, Employee /new, Fiscal Calendar
+    await page.goto('/en/sales/orders/new');
+    await expect(page.locator('main')).toContainText(/Line Items/i);
+
+    await page.goto('/en/accounting/journals/new');
+    await expect(page.locator('main')).toContainText(/Post Multi-Line Journal Entry/i);
+    await expect(page.locator('main')).toContainText(/Balanced \(Dr = Cr\)/i);
+
+    await page.goto('/en/accounting/opening');
+    await expect(page.locator('main')).toContainText(/Opening Balances Wizard/i);
+    await expect(page.locator('main')).toContainText(/Trial Balance Tied/i);
+
+    await page.goto('/en/hr/employees/new');
+    await expect(page.locator('main')).toContainText(/Register New Employee/i);
+
+    await page.goto('/en/org/fiscal-calendar');
+    await expect(page.locator('main')).toContainText(/Fiscal Calendar & Periods/i);
+
+    await page.goto('/en/purchasing/rfqs');
+    await expect(page.locator('main')).toContainText(/Vendor Quotation Comparison Matrix/i);
+
+    await page.goto('/en/admin/audit-log');
+    await expect(page.locator('main')).toContainText(/Audit Log & Integrity Chain/i);
+
+    await page.goto('/en/assets/depreciation');
+    await expect(page.locator('main')).toContainText(/Fixed Asset Depreciation/i);
+
+    await page.goto('/en/admin/operations');
+    await expect(page.locator('main')).toContainText(/System Operations & Backups/i);
+
+    await page.goto('/en/sales');
+    await expect(page.locator('main form')).toHaveCount(0);
+    await page.getByRole('button', { name: /New Sales Order/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('dialog').locator('form')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.goto('/en/pos');
+    await expect(page.locator('main')).toContainText(/POS Shifts/i);
   });
 });

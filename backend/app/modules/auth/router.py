@@ -16,6 +16,7 @@ from app.core.rbac import (
     enforce_permission,
     enforce_row_version,
     expand_role_permissions,
+    get_role_spec,
     normalize_role_code,
     role_requires_mfa,
 )
@@ -91,7 +92,19 @@ class UpdateUserRequest(BaseModel):
     full_name_km: Optional[str] = None
     phone: Optional[str] = None
     is_active: Optional[bool] = None
+    role_codes: Optional[list[str]] = None
+    assigned_branch_ids: Optional[list[uuid.UUID]] = None
     row_version: Optional[int] = None
+
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str
+
+
+class AssignUserRoleRequest(BaseModel):
+    user_id: uuid.UUID
+    role_code: Optional[str] = None
+    role_id: Optional[uuid.UUID] = None
 
 
 @router.post("/login")
@@ -447,6 +460,33 @@ async def list_my_login_history(
     ]
 
 
+async def _get_or_create_role(
+    db: AsyncSession, company_id: uuid.UUID, role_code: str, actor_id: uuid.UUID
+) -> AuthRole:
+    code_up = normalize_role_code(role_code)
+    r_res = await db.execute(
+        select(AuthRole).where(AuthRole.company_id == company_id, AuthRole.code == code_up)
+    )
+    role = r_res.scalar_one_or_none()
+    spec = get_role_spec(code_up)
+    if not role and spec:
+        role = AuthRole(
+            company_id=company_id,
+            code=code_up,
+            name_en=code_up.replace("_", " ").title(),
+            scope=spec["scope"],
+            permissions=sorted(spec["permissions"]),
+            confidential_scopes=sorted(spec["confidential"]),
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        db.add(role)
+        await db.flush()
+    if not role:
+        raise not_found("Role", role_code)
+    return role
+
+
 @router.get("/users")
 async def list_users(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "auth.view")
@@ -454,6 +494,17 @@ async def list_users(ctx: CurrentUserContext = Depends(get_current_user), db: As
         select(AuthUser).where(AuthUser.company_id == ctx.company_id, AuthUser.deleted_at.is_(None))
     )
     users = res.scalars().all()
+    ur_rows = (
+        await db.execute(
+            select(AuthUserRole.user_id, AuthRole.code)
+            .join(AuthRole, AuthRole.id == AuthUserRole.role_id)
+            .where(AuthUserRole.company_id == ctx.company_id)
+        )
+    ).all()
+    roles_by_uid: dict[uuid.UUID, list[str]] = {}
+    for uid, rcode in ur_rows:
+        roles_by_uid.setdefault(uid, []).append(rcode)
+    now = datetime.now(timezone.utc)
     return [
         {
             "id": str(u.id),
@@ -461,7 +512,13 @@ async def list_users(ctx: CurrentUserContext = Depends(get_current_user), db: As
             "email": u.email,
             "full_name_en": u.full_name_en,
             "full_name_km": u.full_name_km,
+            "phone": u.phone,
+            "assigned_branch_ids": u.assigned_branch_ids or [],
+            "roles": sorted(roles_by_uid.get(u.id, [])),
             "is_active": u.is_active,
+            "is_locked": bool(u.locked_until and u.locked_until > now),
+            "locked_until": u.locked_until.isoformat() if u.locked_until else None,
+            "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
             "mfa_enabled": u.mfa_enabled,
             "row_version": u.row_version,
         }
@@ -491,10 +548,30 @@ async def update_user(
         user.phone = payload.phone
     if payload.is_active is not None:
         user.is_active = payload.is_active
+    if payload.assigned_branch_ids is not None:
+        user.assigned_branch_ids = [str(b) for b in payload.assigned_branch_ids]
+    if payload.role_codes is not None:
+        existing_links = (
+            await db.execute(select(AuthUserRole).where(AuthUserRole.user_id == user.id))
+        ).scalars().all()
+        for lnk in existing_links:
+            await db.delete(lnk)
+        await db.flush()
+        for code in payload.role_codes:
+            role = await _get_or_create_role(db, ctx.company_id, code, ctx.user_id)
+            db.add(AuthUserRole(company_id=ctx.company_id, user_id=user.id, role_id=role.id))
     user.updated_by = ctx.user_id
     user.bump_row_version()
+    await write_audit_log(
+        db,
+        company_id=ctx.company_id,
+        actor_id=ctx.user_id,
+        entity_type="auth_users",
+        entity_id=user.id,
+        action="UPDATED",
+    )
     await db.commit()
-    return {"id": str(user.id), "username": user.username, "row_version": user.row_version}
+    return {"id": str(user.id), "username": user.username, "is_active": user.is_active, "row_version": user.row_version}
 
 
 @router.post("/users", status_code=201)
@@ -534,26 +611,7 @@ async def create_user(
     await db.flush()
 
     for code in payload.role_codes:
-        r_res = await db.execute(
-            select(AuthRole).where(AuthRole.company_id == ctx.company_id, AuthRole.code == code.upper())
-        )
-        role = r_res.scalar_one_or_none()
-        if not role and code.upper() in ROLE_MATRIX:
-            spec = ROLE_MATRIX[code.upper()]
-            role = AuthRole(
-                company_id=ctx.company_id,
-                code=code.upper(),
-                name_en=code.replace("_", " ").title(),
-                scope=spec["scope"],
-                permissions=sorted(spec["permissions"]),
-                confidential_scopes=sorted(spec["confidential"]),
-                created_by=ctx.user_id,
-                updated_by=ctx.user_id,
-            )
-            db.add(role)
-            await db.flush()
-        if not role:
-            raise not_found("Role", code)
+        role = await _get_or_create_role(db, ctx.company_id, code, ctx.user_id)
         db.add(AuthUserRole(company_id=ctx.company_id, user_id=user.id, role_id=role.id))
 
     await write_audit_log(
@@ -725,6 +783,225 @@ async def iam_update_user(
     db: AsyncSession = Depends(get_db),
 ):
     return await update_user(user_id=user_id, payload=payload, ctx=ctx, db=db)
+
+
+async def _set_user_state(
+    db: AsyncSession,
+    ctx: CurrentUserContext,
+    user_id: uuid.UUID,
+    *,
+    is_active: Optional[bool] = None,
+    unlock: bool = False,
+    action: str,
+) -> dict:
+    enforce_permission(ctx, "auth.update")
+    user = (
+        await db.execute(select(AuthUser).where(AuthUser.id == user_id, AuthUser.company_id == ctx.company_id))
+    ).scalar_one_or_none()
+    if not user:
+        raise not_found("User", user_id)
+    if is_active is not None:
+        user.is_active = is_active
+    if unlock:
+        user.failed_attempts = 0
+        user.locked_until = None
+    user.updated_by = ctx.user_id
+    user.bump_row_version()
+    await write_audit_log(
+        db, company_id=ctx.company_id, actor_id=ctx.user_id, entity_type="auth_users", entity_id=user.id, action=action
+    )
+    await db.commit()
+    return {"id": str(user.id), "username": user.username, "is_active": user.is_active, "status": action}
+
+
+@iam_router.post("/users/{user_id}/activate")
+async def iam_activate_user(
+    user_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    return await _set_user_state(db, ctx, user_id, is_active=True, unlock=True, action="ACTIVATED")
+
+
+@iam_router.post("/users/{user_id}/deactivate")
+async def iam_deactivate_user(
+    user_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    return await _set_user_state(db, ctx, user_id, is_active=False, action="DEACTIVATED")
+
+
+@iam_router.post("/users/{user_id}/unlock")
+async def iam_unlock_user(
+    user_id: uuid.UUID, ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    return await _set_user_state(db, ctx, user_id, unlock=True, action="UNLOCKED")
+
+
+@iam_router.post("/users/{user_id}/reset-password")
+async def iam_admin_reset_password(
+    user_id: uuid.UUID,
+    payload: AdminResetPasswordRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "auth.update")
+    if not validate_password_complexity(payload.new_password):
+        raise unprocessable("Password must be >= 12 chars with uppercase, lowercase, digit, and symbol (FR-012)")
+    user = (
+        await db.execute(select(AuthUser).where(AuthUser.id == user_id, AuthUser.company_id == ctx.company_id))
+    ).scalar_one_or_none()
+    if not user:
+        raise not_found("User", user_id)
+    if not check_password_not_reused(payload.new_password, user.password_history or [], keep_last=5):
+        raise unprocessable("New password cannot match any of the last 5 passwords", code="PASSWORD_REUSED")
+    new_hash = hash_password(payload.new_password)
+    hist = list(user.password_history or [])
+    hist.append(new_hash)
+    user.password_hash = new_hash
+    user.password_history = hist[-5:]
+    user.failed_attempts = 0
+    user.locked_until = None
+    user.updated_by = ctx.user_id
+    user.bump_row_version()
+    await write_audit_log(
+        db, company_id=ctx.company_id, actor_id=ctx.user_id, entity_type="auth_users", entity_id=user.id, action="ADMIN_PASSWORD_RESET"
+    )
+    await db.commit()
+    return {"id": str(user.id), "status": "PASSWORD_RESET"}
+
+
+@iam_router.post("/users/{user_id}/revoke-sessions")
+async def iam_revoke_user_sessions(
+    user_id: uuid.UUID,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "auth.update")
+    now = datetime.now(timezone.utc)
+    sessions = (
+        await db.execute(
+            select(AuthRefreshSession).where(
+                AuthRefreshSession.company_id == ctx.company_id,
+                AuthRefreshSession.user_id == user_id,
+                AuthRefreshSession.revoked_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    for sess in sessions:
+        sess.revoked_at = now
+    await write_audit_log(
+        db, company_id=ctx.company_id, actor_id=ctx.user_id, entity_type="auth_users", entity_id=user_id, action="SESSIONS_REVOKED"
+    )
+    await db.commit()
+    return {"user_id": str(user_id), "revoked_count": len(sessions), "status": "SESSIONS_REVOKED"}
+
+
+@iam_router.get("/user-roles")
+async def iam_list_user_roles(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    enforce_permission(ctx, "auth.view")
+    rows = (
+        await db.execute(
+            select(AuthUserRole, AuthUser, AuthRole)
+            .join(AuthUser, AuthUser.id == AuthUserRole.user_id)
+            .join(AuthRole, AuthRole.id == AuthUserRole.role_id)
+            .where(AuthUserRole.company_id == ctx.company_id, AuthUser.deleted_at.is_(None))
+            .order_by(AuthUser.username.asc(), AuthRole.code.asc())
+        )
+    ).all()
+    return [
+        {
+            "id": str(ur.id),
+            "user_id": str(ur.user_id),
+            "username": u.username,
+            "full_name_en": u.full_name_en,
+            "email": u.email,
+            "role_id": str(ur.role_id),
+            "role_code": r.code,
+            "role_name_en": r.name_en,
+            "scope": r.scope,
+            "created_at": ur.created_at.isoformat() if ur.created_at else None,
+        }
+        for ur, u, r in rows
+    ]
+
+
+@iam_router.post("/user-roles", status_code=201)
+async def iam_assign_user_role(
+    payload: AssignUserRoleRequest,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "auth.update")
+    user = (
+        await db.execute(select(AuthUser).where(AuthUser.id == payload.user_id, AuthUser.company_id == ctx.company_id))
+    ).scalar_one_or_none()
+    if not user:
+        raise not_found("User", payload.user_id)
+
+    role: Optional[AuthRole] = None
+    if payload.role_id:
+        role = (
+            await db.execute(select(AuthRole).where(AuthRole.id == payload.role_id, AuthRole.company_id == ctx.company_id))
+        ).scalar_one_or_none()
+    elif payload.role_code:
+        role = await _get_or_create_role(db, ctx.company_id, payload.role_code, ctx.user_id)
+    if not role:
+        raise bad_request("Provide role_code or valid role_id")
+
+    exists = (
+        await db.execute(
+            select(AuthUserRole).where(AuthUserRole.user_id == user.id, AuthUserRole.role_id == role.id)
+        )
+    ).scalar_one_or_none()
+    if exists:
+        raise conflict("User already holds this role")
+
+    link = AuthUserRole(company_id=ctx.company_id, user_id=user.id, role_id=role.id)
+    db.add(link)
+    await db.flush()
+    await write_audit_log(
+        db,
+        company_id=ctx.company_id,
+        actor_id=ctx.user_id,
+        entity_type="auth_user_roles",
+        entity_id=link.id,
+        action="ROLE_ASSIGNED",
+        before_after={"username": user.username, "role_code": role.code},
+    )
+    await db.commit()
+    return {
+        "id": str(link.id),
+        "user_id": str(user.id),
+        "username": user.username,
+        "role_id": str(role.id),
+        "role_code": role.code,
+    }
+
+
+@iam_router.delete("/user-roles/{assignment_id}")
+async def iam_remove_user_role(
+    assignment_id: uuid.UUID,
+    ctx: CurrentUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_permission(ctx, "auth.update")
+    link = (
+        await db.execute(
+            select(AuthUserRole).where(AuthUserRole.id == assignment_id, AuthUserRole.company_id == ctx.company_id)
+        )
+    ).scalar_one_or_none()
+    if not link:
+        raise not_found("UserRole", assignment_id)
+    await write_audit_log(
+        db,
+        company_id=ctx.company_id,
+        actor_id=ctx.user_id,
+        entity_type="auth_user_roles",
+        entity_id=link.id,
+        action="ROLE_REMOVED",
+        before_after={"user_id": str(link.user_id), "role_id": str(link.role_id)},
+    )
+    await db.delete(link)
+    await db.commit()
+    return {"id": str(assignment_id), "deleted": True}
 
 
 @iam_router.get("/roles")

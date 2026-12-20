@@ -1,12 +1,12 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Briefcase, Cpu, Factory, Landmark } from 'lucide-react';
+import { Briefcase, Cpu, Factory, Landmark, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, Modal, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface WorkOrderRow {
@@ -55,6 +55,9 @@ export default function EnterpriseOptionalPage() {
   const [woBomId, setWoBomId] = useState('');
   const [woWhId, setWoWhId] = useState('');
   const [woQty, setWoQty] = useState('1.000000');
+  const [woModalOpen, setWoModalOpen] = useState(false);
+  const [prjModalOpen, setPrjModalOpen] = useState(false);
+  const [tsModalOpen, setTsModalOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -158,9 +161,136 @@ export default function EnterpriseOptionalPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={Cpu} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={Cpu}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              {!!boms?.length && !!warehouses?.length && (
+                <Button variant="outline" onClick={() => setWoModalOpen(true)}>
+                  <Plus className="size-4" />
+                  {isKm ? 'បង្កើត WO' : 'New Work Order'}
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => setTsModalOpen(true)} disabled={!projects?.length || !employees?.length}>
+                <Plus className="size-4" />
+                {isKm ? 'កត់ត្រាម៉ោង' : 'Log Timesheet'}
+              </Button>
+              <Button onClick={() => setPrjModalOpen(true)}>
+                <Plus className="size-4" />
+                {isKm ? 'បន្ថែមគម្រោង' : 'Add Project'}
+              </Button>
+            </div>
+          }
+        />
         {err && <Alert tone="danger">{err}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
+
+        <Modal open={woModalOpen} onClose={() => setWoModalOpen(false)} title={isKm ? 'បង្កើតបញ្ជាផលិតកម្ម (Work Order)' : 'Create Manufacturing Work Order'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createWo.mutate(undefined, { onSuccess: () => setWoModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">BOM</label>
+              <NativeSelect value={woBomId || boms?.[0]?.id || ''} onChange={(e) => setWoBomId(e.target.value)}>
+                {(boms || []).map((b) => <option key={b.id} value={b.id}>{b.bom_code}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឃ្លាំង' : 'Warehouse'}</label>
+                <NativeSelect value={woWhId || warehouses?.[0]?.id || ''} onChange={(e) => setWoWhId(e.target.value)}>
+                  {(warehouses || []).map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'បរិមាណ' : 'Planned Qty'}</label>
+                <Input type="number" step="any" value={woQty} onChange={(e) => setWoQty(e.target.value)} required />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setWoModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createWo.isPending}>
+                {isKm ? '+ បង្កើត WO' : '+ New WO'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal open={prjModalOpen} onClose={() => setPrjModalOpen(false)} title={isKm ? 'បន្ថែមគម្រោង' : 'Add Project'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createProject.mutate(undefined, { onSuccess: () => setPrjModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} *</label>
+              <Input value={prjName} onChange={(e) => setPrjName(e.target.value)} placeholder={isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ថវិកា ($)' : 'Budget ($)'}</label>
+              <Input type="number" step="any" value={prjBudget} onChange={(e) => setPrjBudget(e.target.value)} />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setPrjModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!prjName || createProject.isPending}>
+                {isKm ? '+ បន្ថែមគម្រោង' : '+ Add Project'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal open={tsModalOpen} onClose={() => setTsModalOpen(false)} title={isKm ? 'កត់ត្រាតារាងម៉ោងការងារ' : 'Log Project Timesheet'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              logTimesheet.mutate(undefined, { onSuccess: () => setTsModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'គម្រោង' : 'Project'}</label>
+              <NativeSelect value={tsProjId || projects?.[0]?.id || ''} onChange={(e) => setTsProjId(e.target.value)}>
+                {projects?.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.name_en}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'បុគ្គលិក' : 'Employee'}</label>
+              <NativeSelect value={tsEmpId || employees?.[0]?.id || ''} onChange={(e) => setTsEmpId(e.target.value)}>
+                {employees?.map((e) => <option key={e.id} value={e.id}>{e.emp_code} — {e.full_name_en}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ម៉ោង' : 'Hours'}</label>
+                <Input type="number" step="any" value={tsHours} onChange={(e) => setTsHours(e.target.value)} required />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'អត្រា ($/ម៉ោង)' : 'Bill Rate ($/hr)'}</label>
+                <Input type="number" step="any" value={tsRate} onChange={(e) => setTsRate(e.target.value)} required />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setTsModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!projects?.length || !employees?.length || logTimesheet.isPending}>
+                {isKm ? '+ កត់ត្រាម៉ោង' : '+ Log Timesheet'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         <div className="grid gap-4 md:grid-cols-3">
           <StatCard icon={Factory} label={t('mfgTitle')} value={workOrders?.length || 0} hint={`${boms?.length || 0} ${isKm ? 'រូបមន្ត BOM' : 'BOMs'}`} tone="default" />
@@ -170,19 +300,14 @@ export default function EnterpriseOptionalPage() {
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="p-4 space-y-3">
-            <h2 className="text-sm font-semibold">{t('mfgTitle')}</h2>
-            {!!boms?.length && !!warehouses?.length && (
-              <div className="grid gap-2 sm:grid-cols-4">
-                <NativeSelect value={woBomId || boms[0]?.id || ''} onChange={(e) => setWoBomId(e.target.value)}>
-                  {boms.map((b) => <option key={b.id} value={b.id}>{b.bom_code}</option>)}
-                </NativeSelect>
-                <NativeSelect value={woWhId || warehouses[0]?.id || ''} onChange={(e) => setWoWhId(e.target.value)}>
-                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
-                </NativeSelect>
-                <Input value={woQty} onChange={(e) => setWoQty(e.target.value)} placeholder={isKm ? 'បរិមាណ' : 'Qty'} />
-                <Button size="sm" onClick={() => createWo.mutate()} disabled={createWo.isPending}>{isKm ? '+ បង្កើត WO' : '+ New WO'}</Button>
-              </div>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">{t('mfgTitle')}</h2>
+              {!!boms?.length && !!warehouses?.length && (
+                <Button size="sm" variant="outline" onClick={() => setWoModalOpen(true)}>
+                  <Plus className="size-3.5" /> {isKm ? '+ បង្កើត WO' : '+ New WO'}
+                </Button>
+              )}
+            </div>
             <DataTable
               columns={[
                 { accessorKey: 'doc_no', header: isKm ? 'លេខ WO' : 'WO No' },
@@ -209,11 +334,11 @@ export default function EnterpriseOptionalPage() {
           </Card>
 
           <Card className="p-4 space-y-3">
-            <h2 className="text-sm font-semibold">{t('prjTitle')}</h2>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Input value={prjName} onChange={(e) => setPrjName(e.target.value)} placeholder={isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} />
-              <Input value={prjBudget} onChange={(e) => setPrjBudget(e.target.value)} placeholder={isKm ? 'ថវិកា ($)' : 'Budget ($)'} />
-              <Button onClick={() => createProject.mutate()} disabled={!prjName || createProject.isPending}>{isKm ? '+ បន្ថែមគម្រោង' : '+ Add Project'}</Button>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">{t('prjTitle')}</h2>
+              <Button size="sm" variant="outline" onClick={() => setPrjModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? '+ បន្ថែមគម្រោង' : '+ Add Project'}
+              </Button>
             </div>
             <DataTable
               columns={[
@@ -237,18 +362,10 @@ export default function EnterpriseOptionalPage() {
         </div>
 
         <Card className="p-4 space-y-3">
-          <h2 className="text-sm font-semibold khmer-safe">{isKm ? 'តារាងម៉ោងការងារគម្រោង (M12 FR-126)' : 'Project Timesheets (M12 FR-126)'}</h2>
-          <div className="grid gap-2 sm:grid-cols-5">
-            <NativeSelect value={tsProjId || projects?.[0]?.id || ''} onChange={(e) => setTsProjId(e.target.value)}>
-              {projects?.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.name_en}</option>)}
-            </NativeSelect>
-            <NativeSelect value={tsEmpId || employees?.[0]?.id || ''} onChange={(e) => setTsEmpId(e.target.value)}>
-              {employees?.map((e) => <option key={e.id} value={e.id}>{e.emp_code} — {e.full_name_en}</option>)}
-            </NativeSelect>
-            <Input value={tsHours} onChange={(e) => setTsHours(e.target.value)} placeholder={isKm ? 'ម៉ោង' : 'Hours'} />
-            <Input value={tsRate} onChange={(e) => setTsRate(e.target.value)} placeholder={isKm ? 'អត្រា ($/ម៉ោង)' : 'Rate ($/hr)'} />
-            <Button onClick={() => logTimesheet.mutate()} disabled={!projects?.length || !employees?.length || logTimesheet.isPending}>
-              {isKm ? '+ កត់ត្រាម៉ោង' : '+ Log Timesheet'}
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold khmer-safe">{isKm ? 'តារាងម៉ោងការងារគម្រោង (M12 FR-126)' : 'Project Timesheets (M12 FR-126)'}</h2>
+            <Button size="sm" variant="outline" onClick={() => setTsModalOpen(true)} disabled={!projects?.length || !employees?.length}>
+              <Plus className="size-3.5" /> {isKm ? '+ កត់ត្រាម៉ោង' : '+ Log Timesheet'}
             </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">

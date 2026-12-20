@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { HrEmployeesWorkspace } from '@/components/HrEmployeesWorkspace';
 
-export default function Page() {
-  return <SrsResourceWorkspace route='/hr/employees' />;
+export default function HrEmployeesPage() {
+  return <HrEmployeesWorkspace />;
 }

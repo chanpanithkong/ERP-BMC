@@ -2,9 +2,13 @@ export interface SrsFieldDef {
   key: string;
   labelEn: string;
   labelKm: string;
-  type?: 'text' | 'number' | 'date' | 'boolean';
+  type?: 'text' | 'number' | 'date' | 'boolean' | 'select' | 'email' | 'password' | 'textarea';
   required?: boolean;
   defaultValue?: string;
+  options?: Array<{ value: string; label: string }>;
+  optionsEndpoint?: string;
+  optionValue?: string;
+  optionLabel?: string;
 }
 
 export interface SrsScreenConfig {
@@ -15,9 +19,12 @@ export interface SrsScreenConfig {
   titleKm: string;
   apiEndpoint: string;
   createEndpoint?: string;
+  allowEdit?: boolean;
+  allowDelete?: boolean;
   actions?: Array<{ key: string; labelEn: string; labelKm: string; variant?: 'default' | 'outline' | 'success' | 'destructive' }>;
   columns: Array<{ key: string; labelEn: string; labelKm: string }>;
   createFields?: SrsFieldDef[];
+  editFields?: SrsFieldDef[];
   pdfTemplate?: string;
 }
 
@@ -94,6 +101,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'base_currency', labelEn: 'Currency', labelKm: 'រូបិយប័ណ្ណ' },
       { key: 'vat_tin', labelEn: 'VAT TIN', labelKm: 'លេខអត្តសញ្ញាណកម្មពន្ធ' },
     ],
+    createFields: [
+      {"key": "code", "labelEn": "Company Code", "labelKm": "កូដក្រុមហ៊ុន", "required": true},
+      {"key": "legal_name_en", "labelEn": "Legal Name (EN)", "labelKm": "ឈ្មោះផ្លូវការ (EN)", "required": true},
+      {"key": "legal_name_km", "labelEn": "Legal Name (KM)", "labelKm": "ឈ្មោះផ្លូវការ (KM)"},
+      {"key": "vat_tin", "labelEn": "VAT TIN", "labelKm": "លេខអត្តសញ្ញាណកម្មសារពើពន្ធ"},
+      {"key": "base_currency", "labelEn": "Base Currency", "labelKm": "រូបិយប័ណ្ណគោល", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+    ],
   },
   '/org/branches': {
     id: 'UI-ORG-02',
@@ -157,6 +171,20 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'costing_method', labelEn: 'Costing', labelKm: 'វិធីគិតថ្លៃដើម' },
       { key: 'sales_price', labelEn: 'Price ($)', labelKm: 'តម្លៃលក់ ($)' },
     ],
+    createFields: [
+      {"key": "sku", "labelEn": "SKU", "labelKm": "SKU", "required": true},
+      {"key": "barcode", "labelEn": "Barcode", "labelKm": "បាកូដ"},
+      {"key": "name_en", "labelEn": "Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "item_type", "labelEn": "Item Type", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "STOCKABLE", "options": [{"value": "STOCKABLE", "label": "STOCKABLE"}, {"value": "CONSUMABLE", "label": "CONSUMABLE"}, {"value": "SERVICE", "label": "SERVICE"}]},
+      {"key": "costing_method", "labelEn": "Costing Method", "labelKm": "វិធីសាស្ត្រថ្លៃដើម", "type": "select", "defaultValue": "WAC", "options": [{"value": "WAC", "label": "WAC"}, {"value": "FIFO", "label": "FIFO"}, {"value": "LIFO", "label": "LIFO"}]},
+      {"key": "sales_price", "labelEn": "Sales Price ($)", "labelKm": "តម្លៃលក់ ($)", "type": "number", "defaultValue": "100"},
+      {"key": "standard_cost", "labelEn": "Standard Cost ($)", "labelKm": "ថ្លៃដើមស្តង់ដារ ($)", "type": "number", "defaultValue": "60"},
+      {"key": "reorder_point", "labelEn": "Reorder Point", "labelKm": "កម្រិតបញ្ជាទិញឡើងវិញ", "type": "number", "defaultValue": "5"},
+      {"key": "category_id", "labelEn": "Category", "labelKm": "ប្រភេទទំនិញ", "type": "select", "optionsEndpoint": "/mdm/categories"},
+      {"key": "base_uom_id", "labelEn": "Base UoM", "labelKm": "ឯកតា", "type": "select", "optionsEndpoint": "/mdm/uoms"},
+      {"key": "tax_id", "labelEn": "Default Tax", "labelKm": "ពន្ធ", "type": "select", "optionsEndpoint": "/mdm/taxes"},
+    ],
   },
   '/master/categories': {
     id: 'UI-MDM-02',
@@ -206,6 +234,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'rate', labelEn: 'Rate', labelKm: 'អត្រា' },
       { key: 'rate_date', labelEn: 'Date', labelKm: 'កាលបរិច្ឆេទ' },
     ],
+    createFields: [
+      {"key": "from_currency", "labelEn": "From Currency", "labelKm": "ពីរូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "required": true, "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}, {"value": "THB", "label": "THB"}, {"value": "EUR", "label": "EUR"}]},
+      {"key": "to_currency", "labelEn": "To Currency", "labelKm": "ទៅរូបិយប័ណ្ណ", "type": "select", "defaultValue": "KHR", "required": true, "options": [{"value": "KHR", "label": "KHR"}, {"value": "USD", "label": "USD"}]},
+      {"key": "rate_to_base", "labelEn": "Exchange Rate", "labelKm": "អត្រាប្តូរប្រាក់", "type": "number", "defaultValue": "4050", "required": true},
+      {"key": "rate_type", "labelEn": "Rate Type", "labelKm": "ប្រភេទអត្រា", "type": "select", "defaultValue": "OFFICIAL", "options": [{"value": "OFFICIAL", "label": "OFFICIAL (NBC)"}, {"value": "MARKET", "label": "MARKET"}]},
+      {"key": "effective_date", "labelEn": "Effective Date", "labelKm": "ថ្ងៃមានសុពលភាព", "type": "date", "required": true},
+    ],
   },
   '/master/taxes': {
     id: 'UI-MDM-05',
@@ -220,6 +255,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'tax_type', labelEn: 'Type', labelKm: 'ប្រភេទ' },
       { key: 'rate_pct', labelEn: 'Rate (%)', labelKm: 'អត្រា (%)' },
     ],
+    createFields: [
+      {"key": "code", "labelEn": "Tax Code", "labelKm": "កូដពន្ធ", "required": true},
+      {"key": "name_en", "labelEn": "Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "tax_type", "labelEn": "Tax Type", "labelKm": "ប្រភេទពន្ធ", "type": "select", "defaultValue": "VAT", "options": [{"value": "VAT", "label": "VAT 10%"}, {"value": "WHT", "label": "Withholding Tax"}, {"value": "SPECIFIC_TAX", "label": "Specific Tax"}]},
+      {"key": "rate_pct", "labelEn": "Rate (%)", "labelKm": "អត្រា (%)", "type": "number", "defaultValue": "10", "required": true},
+      {"key": "effective_from", "labelEn": "Effective From", "labelKm": "មានសុពលភាពពី", "type": "date", "defaultValue": "2026-01-01", "required": true},
+    ],
   },
   '/master/price-lists': {
     id: 'UI-MDM-06',
@@ -232,6 +275,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'code', labelEn: 'Code', labelKm: 'កូដ' },
       { key: 'name_en', labelEn: 'Name', labelKm: 'ឈ្មោះ' },
       { key: 'currency', labelEn: 'Currency', labelKm: 'រូបិយប័ណ្ណ' },
+    ],
+    createFields: [
+      {"key": "name_en", "labelEn": "Price List Name", "labelKm": "ឈ្មោះតារាងតម្លៃ", "required": true},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+      {"key": "customer_tier", "labelEn": "Customer Tier", "labelKm": "កម្រិតអតិថិជន", "type": "select", "defaultValue": "STANDARD", "options": [{"value": "STANDARD", "label": "STANDARD"}, {"value": "VIP", "label": "VIP"}, {"value": "WHOLESALE", "label": "WHOLESALE"}]},
+      {"key": "valid_from", "labelEn": "Valid From", "labelKm": "មានសុពលភាពពី", "type": "date", "required": true},
     ],
   },
   '/master/payments': {
@@ -321,6 +370,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'due_date', labelEn: 'Due Date', labelKm: 'ថ្ងៃកំណត់' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "entity_type", "labelEn": "Entity Type", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "LEAD", "required": true, "options": [{"value": "LEAD", "label": "CRM Lead"}, {"value": "CUSTOMER", "label": "Customer"}, {"value": "OPPORTUNITY", "label": "Opportunity"}]},
+      {"key": "entity_id", "labelEn": "Lead / Record", "labelKm": "ទិន្នន័យ", "type": "select", "required": true, "optionsEndpoint": "/crm/leads"},
+      {"key": "activity_type", "labelEn": "Activity Type", "labelKm": "សកម្មភាព", "type": "select", "defaultValue": "CALL", "options": [{"value": "CALL", "label": "Phone Call"}, {"value": "MEETING", "label": "Meeting"}, {"value": "EMAIL", "label": "Email"}, {"value": "TASK", "label": "Follow-up Task"}]},
+      {"key": "subject", "labelEn": "Subject", "labelKm": "ប្រធានបទ", "required": true},
+      {"key": "completed", "labelEn": "Completed", "labelKm": "បានបញ្ចប់", "type": "boolean", "defaultValue": "false"},
+    ],
   },
   '/crm/settings': {
     id: 'UI-CRM-05',
@@ -333,6 +389,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'code', labelEn: 'Code', labelKm: 'កូដ' },
       { key: 'name_en', labelEn: 'Group Name', labelKm: 'ឈ្មោះក្រុម' },
       { key: 'discount_pct', labelEn: 'Discount %', labelKm: 'បញ្ចុះតម្លៃ %' },
+    ],
+    createFields: [
+      {"key": "code", "labelEn": "Group Code", "labelKm": "កូដក្រុម", "required": true},
+      {"key": "name_en", "labelEn": "Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "discount_pct", "labelEn": "Default Discount (%)", "labelKm": "បញ្ចុះតម្លៃ (%)", "type": "number", "defaultValue": "0"},
     ],
   },
   '/sales/quotations': {
@@ -415,6 +477,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'post', labelEn: 'Post Return', labelKm: 'កត់ត្រា', variant: 'success' }],
+    createFields: [
+      {"key": "customer_id", "labelEn": "Customer", "labelKm": "អតិថិជន", "type": "select", "required": true, "optionsEndpoint": "/crm/customers?limit=200"},
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "return_date", "labelEn": "Return Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "reason", "labelEn": "Reason", "labelKm": "មូលហេតុ", "defaultValue": "Customer Return"},
+      {"key": "total_refund_txn", "labelEn": "Refund Amount ($)", "labelKm": "ទឹកប្រាក់បង្វិល", "type": "number", "defaultValue": "0"},
+    ],
   },
   '/purchasing/suppliers': {
     id: 'UI-PUR-01',
@@ -471,6 +540,10 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'rfq_date', labelEn: 'Date', labelKm: 'កាលបរិច្ឆេទ' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "issue_date", "labelEn": "Issue Date", "labelKm": "កាលបរិច្ឆេទចេញ", "type": "date", "required": true},
+    ],
+    actions: [{"key": "submit", "labelEn": "Send to Vendors", "labelKm": "ផ្ញើទៅអ្នកផ្គត់ផ្គង់", "variant": "outline"}, {"key": "approve", "labelEn": "Award RFQ", "labelKm": "អនុម័ត RFQ", "variant": "success"}],
   },
   '/purchasing/orders': {
     id: 'UI-PUR-04',
@@ -515,6 +588,11 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'post', labelEn: 'Post Return', labelKm: 'កត់ត្រា', variant: 'success' }],
+    createFields: [
+      {"key": "supplier_id", "labelEn": "Supplier", "labelKm": "អ្នកផ្គត់ផ្គង់", "type": "select", "required": true, "optionsEndpoint": "/purchasing/suppliers"},
+      {"key": "return_date", "labelEn": "Return Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "total_amount_base", "labelEn": "Return Amount ($)", "labelKm": "ទឹកប្រាក់ ($)", "type": "number", "defaultValue": "0"},
+    ],
   },
   '/purchasing/landed-costs': {
     id: 'UI-PUR-07',
@@ -525,9 +603,16 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
     apiEndpoint: '/purchasing/landed-costs',
     columns: [
       { key: 'doc_no', labelEn: 'LCV No', labelKm: 'លេខ LCV' },
-      { key: 'total_freight_duty_base', labelEn: 'Charges ($)', labelKm: 'ចំណាយ ($)' },
+      { key: 'allocation_method', labelEn: 'Method', labelKm: 'វិធីសាស្ត្រ' },
+      { key: 'total_landed_cost_base', labelEn: 'Charges ($)', labelKm: 'ចំណាយ ($)' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "grn_id", "labelEn": "Goods Receipt (GRN)", "labelKm": "ប័ណ្ណទទួលទំនិញ", "type": "select", "required": true, "optionsEndpoint": "/purchasing/goods-receipts"},
+      {"key": "allocation_method", "labelEn": "Allocation Method", "labelKm": "វិធីសាស្ត្របែងចែក", "type": "select", "defaultValue": "BY_VALUE", "options": [{"value": "BY_VALUE", "label": "By Value"}, {"value": "BY_QTY", "label": "By Quantity"}]},
+      {"key": "total_landed_cost_base", "labelEn": "Total Freight/Duty ($)", "labelKm": "ថ្លៃដឹកជញ្ជូន/ពន្ធ ($)", "type": "number", "required": true, "defaultValue": "150"},
+    ],
+    actions: [{"key": "post", "labelEn": "Post & Capitalize", "labelKm": "កត់ត្រាថ្លៃដើម", "variant": "success"}],
   },
   '/pos/shifts': {
     id: 'UI-POS-02',
@@ -543,6 +628,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'zreport', labelEn: 'Run Z-Report', labelKm: 'របាយការណ៍ Z', variant: 'outline' }],
+    createEndpoint: "/pos/shifts/open",
+    createFields: [
+      {"key": "terminal_id", "labelEn": "POS Terminal", "labelKm": "ម៉ាស៊ីន POS", "type": "select", "required": true, "optionsEndpoint": "/pos/terminals"},
+      {"key": "opening_float_usd", "labelEn": "Opening Float (USD)", "labelKm": "ប្រាក់ដើមគ្រា (USD)", "type": "number", "defaultValue": "100"},
+      {"key": "opening_float_khr", "labelEn": "Opening Float (KHR)", "labelKm": "ប្រាក់ដើមគ្រា (រៀល)", "type": "number", "defaultValue": "200000"},
+    ],
   },
   '/pos/orders': {
     id: 'UI-POS-03',
@@ -574,6 +665,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'code', labelEn: 'Code', labelKm: 'កូដ' },
       { key: 'name', labelEn: 'Terminal Name', labelKm: 'ឈ្មោះម៉ាស៊ីន' },
       { key: 'is_active', labelEn: 'Active', labelKm: 'សកម្ម' },
+    ],
+    createFields: [
+      {"key": "code", "labelEn": "Terminal Code", "labelKm": "កូដ", "required": true},
+      {"key": "name", "labelEn": "Terminal Name", "labelKm": "ឈ្មោះម៉ាស៊ីន", "required": true},
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "is_active", "labelEn": "Active", "labelKm": "សកម្ម", "type": "boolean", "defaultValue": "true"},
     ],
   },
   '/inventory/balances': {
@@ -618,6 +715,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'qty_delta', labelEn: 'Qty Delta', labelKm: 'បរិមាណ' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "product_id", "labelEn": "Product", "labelKm": "ផលិតផល", "type": "select", "required": true, "optionsEndpoint": "/mdm/products?limit=200"},
+      {"key": "qty_delta", "labelEn": "Qty Delta (+/-)", "labelKm": "ចំនួនកែតម្រូវ", "type": "number", "required": true, "defaultValue": "1"},
+      {"key": "unit_cost_base", "labelEn": "Unit Cost ($)", "labelKm": "ថ្លៃដើម/ឯកតា ($)", "type": "number", "required": true, "defaultValue": "50"},
+      {"key": "reason_code", "labelEn": "Reason", "labelKm": "មូលហេតុ", "type": "select", "defaultValue": "OPENING", "options": [{"value": "OPENING", "label": "OPENING"}, {"value": "COUNT_GAIN", "label": "COUNT_GAIN"}, {"value": "DAMAGE", "label": "DAMAGE"}, {"value": "SHRINKAGE", "label": "SHRINKAGE"}]},
+      {"key": "notes", "labelEn": "Notes", "labelKm": "កំណត់សម្គាល់"},
+    ],
   },
   '/inventory/transfers': {
     id: 'UI-INV-04',
@@ -631,6 +736,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'doc_no', labelEn: 'Transfer No', labelKm: 'លេខផ្ទេរ' },
       { key: 'qty', labelEn: 'Qty', labelKm: 'បរិមាណ' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
+    ],
+    createEndpoint: "/wms/transfers",
+    createFields: [
+      {"key": "from_warehouse_id", "labelEn": "From Warehouse", "labelKm": "ពីឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "to_warehouse_id", "labelEn": "To Warehouse", "labelKm": "ទៅឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "product_id", "labelEn": "Product", "labelKm": "ផលិតផល", "type": "select", "required": true, "optionsEndpoint": "/mdm/products?limit=200"},
+      {"key": "qty", "labelEn": "Quantity", "labelKm": "បរិមាណ", "type": "number", "required": true, "defaultValue": "1"},
     ],
   },
   '/inventory/lots': {
@@ -687,6 +799,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'name_en', labelEn: 'Warehouse', labelKm: 'ឈ្មោះឃ្លាំង' },
       { key: 'is_active', labelEn: 'Active', labelKm: 'សកម្ម' },
     ],
+    createEndpoint: "/wms/warehouses",
+    createFields: [
+      {"key": "code", "labelEn": "Warehouse Code", "labelKm": "កូដឃ្លាំង", "required": true},
+      {"key": "name_en", "labelEn": "Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "address", "labelEn": "Address", "labelKm": "អាសយដ្ឋាន"},
+    ],
   },
   '/warehouse/putaway': {
     id: 'UI-WMS-02',
@@ -701,6 +820,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'complete', labelEn: 'Complete Putaway', labelKm: 'បញ្ចប់', variant: 'success' }],
+    createFields: [
+      {"key": "grn_id", "labelEn": "GRN Reference", "labelKm": "លេខ GRN", "type": "select", "required": true, "optionsEndpoint": "/purchasing/goods-receipts"},
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "bin_id", "labelEn": "Bin Location", "labelKm": "ទីតាំងធ្នើរ", "type": "select", "required": true, "optionsEndpoint": "/wms/bins"},
+      {"key": "product_id", "labelEn": "Product", "labelKm": "ផលិតផល", "type": "select", "required": true, "optionsEndpoint": "/mdm/products?limit=200"},
+      {"key": "qty", "labelEn": "Putaway Qty", "labelKm": "បរិមាណ", "type": "number", "required": true, "defaultValue": "1"},
+    ],
   },
   '/warehouse/picking': {
     id: 'UI-WMS-03',
@@ -714,6 +840,10 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'pick', labelEn: 'Complete Pick', labelKm: 'បញ្ចប់ការរើស', variant: 'success' }],
+    createFields: [
+      {"key": "sales_order_id", "labelEn": "Sales Order", "labelKm": "បញ្ជាលក់", "type": "select", "required": true, "optionsEndpoint": "/sales/orders"},
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+    ],
   },
   '/warehouse/counts': {
     id: 'UI-WMS-04',
@@ -728,6 +858,10 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'post', labelEn: 'Post Variance', labelKm: 'កត់ត្រា', variant: 'success' }],
+    createFields: [
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "count_date", "labelEn": "Count Date", "labelKm": "កាលបរិច្ឆេទរាប់ស្តុក", "type": "date", "required": true},
+    ],
   },
   '/warehouse/inspections': {
     id: 'UI-WMS-05',
@@ -741,6 +875,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'result', labelEn: 'Result', labelKm: 'លទ្ធផល' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "source_type", "labelEn": "Source Type", "labelKm": "ប្រភព", "type": "select", "defaultValue": "GRN", "required": true, "options": [{"value": "GRN", "label": "Goods Receipt (GRN)"}, {"value": "WORK_ORDER", "label": "Manufacturing WO"}]},
+      {"key": "source_id", "labelEn": "Source Document", "labelKm": "ឯកសារ", "type": "select", "required": true, "optionsEndpoint": "/purchasing/goods-receipts"},
+      {"key": "product_id", "labelEn": "Product", "labelKm": "ផលិតផល", "type": "select", "required": true, "optionsEndpoint": "/mdm/products?limit=200"},
+      {"key": "qty_inspected", "labelEn": "Qty Inspected", "labelKm": "ចំនួនត្រួតពិនិត្យ", "type": "number", "required": true, "defaultValue": "10"},
+      {"key": "qty_passed", "labelEn": "Qty Passed", "labelKm": "ជាប់ QC", "type": "number", "defaultValue": "10"},
+      {"key": "qty_failed", "labelEn": "Qty Failed", "labelKm": "ធ្លាក់ QC", "type": "number", "defaultValue": "0"},
+    ],
+    actions: [{"key": "complete", "labelEn": "Complete QC", "labelKm": "បញ្ចប់ QC", "variant": "success"}],
   },
   '/manufacturing/boms': {
     id: 'UI-MFG-01',
@@ -791,6 +934,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'start', labelEn: 'Start WO', labelKm: 'ចាប់ផ្តើម', variant: 'outline' },
       { key: 'complete', labelEn: 'Complete', labelKm: 'បញ្ចប់', variant: 'success' },
     ],
+    createFields: [
+      {"key": "bom_id", "labelEn": "Bill of Materials", "labelKm": "រូបមន្ត BOM", "type": "select", "required": true, "optionsEndpoint": "/mfg/boms"},
+      {"key": "warehouse_id", "labelEn": "Warehouse", "labelKm": "ឃ្លាំង", "type": "select", "required": true, "optionsEndpoint": "/wms/warehouses"},
+      {"key": "planned_qty", "labelEn": "Planned Qty", "labelKm": "បរិមាណផលិត", "type": "number", "required": true, "defaultValue": "10"},
+      {"key": "direct_labor_base", "labelEn": "Direct Labor ($)", "labelKm": "ពលកម្មផ្ទាល់ ($)", "type": "number", "defaultValue": "50"},
+      {"key": "overhead_base", "labelEn": "Overhead ($)", "labelKm": "ចំណាយលើស ($)", "type": "number", "defaultValue": "25"},
+      {"key": "due_date", "labelEn": "Due Date", "labelKm": "កាលបរិច្ឆេទកំណត់", "type": "date", "required": true},
+    ],
   },
   '/projects': {
     id: 'UI-PRJ-01',
@@ -824,6 +975,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'hourly_bill_rate_base', labelEn: 'Rate ($)', labelKm: 'អត្រា ($)' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "project_id", "labelEn": "Project", "labelKm": "គម្រោង", "type": "select", "required": true, "optionsEndpoint": "/projects"},
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "work_date", "labelEn": "Work Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "hours", "labelEn": "Hours", "labelKm": "ម៉ោង", "type": "number", "required": true, "defaultValue": "8"},
+      {"key": "hourly_bill_rate_base", "labelEn": "Bill Rate ($/hr)", "labelKm": "តម្លៃ/ម៉ោង", "type": "number", "defaultValue": "25"},
+      {"key": "is_billable", "labelEn": "Billable", "labelKm": "គិតថ្លៃបាន", "type": "boolean", "defaultValue": "true"},
+    ],
   },
   '/projects/billing': {
     id: 'UI-PRJ-03',
@@ -837,6 +996,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'billing_date', labelEn: 'Billing Date', labelKm: 'ថ្ងៃចេញវិក្កយបត្រ' },
       { key: 'amount', labelEn: 'Amount ($)', labelKm: 'ចំនួនទឹកប្រាក់' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
+    ],
+    createFields: [
+      {"key": "source_type", "labelEn": "Source Type", "labelKm": "ប្រភព", "type": "select", "defaultValue": "service_contract", "required": true, "options": [{"value": "service_contract", "label": "Service Contract"}, {"value": "milestone", "label": "Project Milestone"}]},
+      {"key": "source_id", "labelEn": "Project / Contract", "labelKm": "កិច្ចសន្យា", "type": "select", "required": true, "optionsEndpoint": "/projects/service-contracts"},
+      {"key": "billing_date", "labelEn": "Billing Date", "labelKm": "ថ្ងៃចេញវិក្កយបត្រ", "type": "date", "required": true},
+      {"key": "amount", "labelEn": "Amount ($)", "labelKm": "ចំនួនទឹកប្រាក់", "type": "number", "required": true, "defaultValue": "500"},
     ],
   },
   '/accounting/accounts': {
@@ -935,6 +1100,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'rule_key', labelEn: 'Qualifier', labelKm: 'លក្ខខណ្ឌ' },
       { key: 'priority', labelEn: 'Priority', labelKm: 'អាទិភាព' },
     ],
+    createFields: [
+      {"key": "posting_event", "labelEn": "Posting Event", "labelKm": "ព្រឹត្តិការណ៍កត់ត្រា", "required": true},
+      {"key": "rule_key", "labelEn": "Rule Key", "labelKm": "កូដវិធាន", "required": true},
+      {"key": "debit_account_id", "labelEn": "Debit GL Account", "labelKm": "គណនីឥណពន្ធ (Dr)", "type": "select", "required": true, "optionsEndpoint": "/accounting/accounts"},
+      {"key": "credit_account_id", "labelEn": "Credit GL Account", "labelKm": "គណនីឥណទាន (Cr)", "type": "select", "required": true, "optionsEndpoint": "/accounting/accounts"},
+      {"key": "priority", "labelEn": "Priority", "labelKm": "អាទិភាព", "type": "number", "defaultValue": "10"},
+    ],
   },
   '/accounting/opening': {
     id: 'UI-GL-08',
@@ -963,6 +1135,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'amount_txn', labelEn: 'Amount', labelKm: 'ចំនួនទឹកប្រាក់' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "partner_id", "labelEn": "Customer", "labelKm": "អតិថិជន", "type": "select", "required": true, "optionsEndpoint": "/crm/customers?limit=200"},
+      {"key": "bank_account_id", "labelEn": "Deposit Account", "labelKm": "គណនីធនាគារ/សាច់ប្រាក់", "type": "select", "required": true, "optionsEndpoint": "/accounting/bank-accounts"},
+      {"key": "payment_date", "labelEn": "Receipt Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+      {"key": "fx_rate_to_base", "labelEn": "FX Rate to Base", "labelKm": "អត្រាប្តូរប្រាក់", "type": "number", "defaultValue": "1"},
+      {"key": "amount_txn", "labelEn": "Amount Received", "labelKm": "ទឹកប្រាក់ទទួល", "type": "number", "required": true, "defaultValue": "100"},
+      {"key": "reference_no", "labelEn": "Reference No", "labelKm": "លេខយោង"},
+    ],
   },
   '/receivables/credit-notes': {
     id: 'UI-AR-02',
@@ -981,6 +1162,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
     actions: [
       { key: 'approve', labelEn: 'Approve', labelKm: 'អនុម័ត', variant: 'outline' },
       { key: 'post', labelEn: 'Post GL', labelKm: 'កត់ត្រា', variant: 'success' },
+    ],
+    createFields: [
+      {"key": "customer_id", "labelEn": "Customer", "labelKm": "អតិថិជន", "type": "select", "required": true, "optionsEndpoint": "/crm/customers?limit=200"},
+      {"key": "doc_date", "labelEn": "Credit Note Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "reason", "labelEn": "Reason", "labelKm": "មូលហេតុ", "required": true, "defaultValue": "Sales allowance / return"},
+      {"key": "subtotal", "labelEn": "Subtotal ($)", "labelKm": "សរុបរង ($)", "type": "number", "defaultValue": "100"},
+      {"key": "tax_total", "labelEn": "VAT ($)", "labelKm": "ពន្ធអាករ ($)", "type": "number", "defaultValue": "10"},
+      {"key": "grand_total", "labelEn": "Grand Total ($)", "labelKm": "សរុប ($)", "type": "number", "defaultValue": "110"},
     ],
   },
   '/receivables/aging': {
@@ -1025,6 +1214,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'amount_txn', labelEn: 'Amount', labelKm: 'ចំនួនទឹកប្រាក់' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "partner_id", "labelEn": "Supplier", "labelKm": "អ្នកផ្គត់ផ្គង់", "type": "select", "required": true, "optionsEndpoint": "/purchasing/suppliers"},
+      {"key": "bank_account_id", "labelEn": "Payment Bank/Cash Account", "labelKm": "គណនីទូទាត់", "type": "select", "required": true, "optionsEndpoint": "/accounting/bank-accounts"},
+      {"key": "payment_date", "labelEn": "Payment Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+      {"key": "fx_rate_to_base", "labelEn": "FX Rate to Base", "labelKm": "អត្រាប្តូរប្រាក់", "type": "number", "defaultValue": "1"},
+      {"key": "amount_txn", "labelEn": "Amount Paid", "labelKm": "ទឹកប្រាក់ទូទាត់", "type": "number", "required": true, "defaultValue": "100"},
+      {"key": "reference_no", "labelEn": "Reference No", "labelKm": "លេខយោង"},
+    ],
   },
   '/payables/aging': {
     id: 'UI-AP-03',
@@ -1053,6 +1251,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'currency', labelEn: 'Currency', labelKm: 'រូបិយប័ណ្ណ' },
       { key: 'account_kind', labelEn: 'Kind', labelKm: 'ប្រភេទ' },
     ],
+    createEndpoint: "/accounting/bank-accounts",
+    createFields: [
+      {"key": "code", "labelEn": "Account Code", "labelKm": "កូដគណនី", "required": true},
+      {"key": "name_en", "labelEn": "Bank/Cash Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "account_kind", "labelEn": "Kind", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "BANK", "options": [{"value": "BANK", "label": "BANK"}, {"value": "CASH", "label": "CASH"}, {"value": "KHQR", "label": "KHQR Wallet"}]},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+      {"key": "gl_account_id", "labelEn": "Linked GL Account", "labelKm": "គណនី GL", "type": "select", "required": true, "optionsEndpoint": "/accounting/accounts"},
+    ],
   },
   '/cash/transfers': {
     id: 'UI-CSH-02',
@@ -1068,6 +1275,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'post', labelEn: 'Post Transfer', labelKm: 'កត់ត្រា', variant: 'success' }],
+    createFields: [
+      {"key": "doc_date", "labelEn": "Transfer Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "from_account_id", "labelEn": "From Account", "labelKm": "ពីគណនី", "type": "select", "required": true, "optionsEndpoint": "/accounting/bank-accounts"},
+      {"key": "to_account_id", "labelEn": "To Account", "labelKm": "ទៅគណនី", "type": "select", "required": true, "optionsEndpoint": "/accounting/bank-accounts"},
+      {"key": "amount_from", "labelEn": "Amount Sent ($)", "labelKm": "ទឹកប្រាក់ផ្ញើ", "type": "number", "required": true, "defaultValue": "500"},
+      {"key": "amount_to", "labelEn": "Amount Received ($)", "labelKm": "ទឹកប្រាក់ទទួល", "type": "number", "required": true, "defaultValue": "500"},
+      {"key": "fee_amount", "labelEn": "Bank Fee ($)", "labelKm": "កម្រៃធនាគារ", "type": "number", "defaultValue": "0"},
+    ],
   },
   '/cash/reconciliation': {
     id: 'UI-CSH-03',
@@ -1099,6 +1314,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'counted_balance_base', labelEn: 'Counted ($)', labelKm: 'រាប់បាន' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "bank_account_id", "labelEn": "Cash / Bank Account", "labelKm": "គណនីសាច់ប្រាក់", "type": "select", "required": true, "optionsEndpoint": "/accounting/bank-accounts"},
+      {"key": "closing_date", "labelEn": "Closing Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "expected_balance_base", "labelEn": "Expected Balance ($)", "labelKm": "សមតុល្យរំពឹងទុក", "type": "number", "required": true, "defaultValue": "0"},
+      {"key": "counted_balance_base", "labelEn": "Counted Balance ($)", "labelKm": "សមតុល្យរាប់ជាក់ស្តែង", "type": "number", "required": true, "defaultValue": "0"},
+      {"key": "variance_base", "labelEn": "Variance ($)", "labelKm": "គម្លាត ($)", "type": "number", "defaultValue": "0"},
+    ],
   },
   '/hr/employees': {
     id: 'UI-HR-01',
@@ -1127,6 +1349,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'end_date', labelEn: 'End', labelKm: 'បញ្ចប់' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createFields: [
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "contract_type", "labelEn": "Contract Type", "labelKm": "ប្រភេទកិច្ចសន្យា", "type": "select", "defaultValue": "PERMANENT", "options": [{"value": "PERMANENT", "label": "UDC (Permanent)"}, {"value": "FIXED_TERM", "label": "FDC (Fixed Term)"}, {"value": "PROBATION", "label": "Probation"}]},
+      {"key": "start_date", "labelEn": "Start Date", "labelKm": "ថ្ងៃចាប់ផ្តើម", "type": "date", "required": true},
+      {"key": "base_salary_base", "labelEn": "Contract Salary ($)", "labelKm": "ប្រាក់ខែក្នុងកិច្ចសន្យា", "type": "number", "required": true, "defaultValue": "650"},
+    ],
   },
   '/hr/attendance': {
     id: 'UI-HR-03',
@@ -1140,6 +1368,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'check_in', labelEn: 'Check In', labelKm: 'ចូលធ្វើការ' },
       { key: 'check_out', labelEn: 'Check Out', labelKm: 'ចេញពីធ្វើការ' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
+    ],
+    createFields: [
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "work_date", "labelEn": "Work Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "overtime_hours", "labelEn": "Overtime Hours", "labelKm": "ម៉ោងថែម", "type": "number", "defaultValue": "0"},
+      {"key": "status", "labelEn": "Status", "labelKm": "ស្ថានភាព", "type": "select", "defaultValue": "PRESENT", "options": [{"value": "PRESENT", "label": "PRESENT"}, {"value": "LATE", "label": "LATE"}, {"value": "ABSENT", "label": "ABSENT"}, {"value": "LEAVE", "label": "ON LEAVE"}]},
     ],
   },
   '/hr/leave': {
@@ -1159,6 +1393,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'approve', labelEn: 'Approve', labelKm: 'អនុម័ត', variant: 'success' },
       { key: 'reject', labelEn: 'Reject', labelKm: 'បដិសេធ', variant: 'destructive' },
     ],
+    createEndpoint: "/hr/leaves",
+    createFields: [
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "leave_type", "labelEn": "Leave Type", "labelKm": "ប្រភេទច្បាប់", "type": "select", "defaultValue": "ANNUAL", "required": true, "options": [{"value": "ANNUAL", "label": "Annual Leave"}, {"value": "SICK", "label": "Sick Leave"}, {"value": "MATERNITY", "label": "Maternity"}, {"value": "UNPAID", "label": "Unpaid Leave"}]},
+      {"key": "start_date", "labelEn": "Start Date", "labelKm": "ថ្ងៃចាប់ផ្តើម", "type": "date", "required": true},
+      {"key": "end_date", "labelEn": "End Date", "labelKm": "ថ្ងៃបញ្ចប់", "type": "date", "required": true},
+      {"key": "days_count", "labelEn": "Days Count", "labelKm": "ចំនួនថ្ងៃ", "type": "number", "required": true, "defaultValue": "1"},
+      {"key": "reason", "labelEn": "Reason", "labelKm": "មូលហេតុ"},
+    ],
   },
   '/hr/overtime': {
     id: 'UI-HR-05',
@@ -1174,6 +1417,14 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
     actions: [{ key: 'approve', labelEn: 'Approve OT', labelKm: 'អនុម័ត', variant: 'success' }],
+    createFields: [
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "doc_date", "labelEn": "Request Date", "labelKm": "ថ្ងៃស្នើ", "type": "date", "required": true},
+      {"key": "ot_date", "labelEn": "OT Date", "labelKm": "ថ្ងៃថែមម៉ោង", "type": "date", "required": true},
+      {"key": "ot_type", "labelEn": "OT Type", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "WEEKDAY", "options": [{"value": "WEEKDAY", "label": "Weekday (1.5x)"}, {"value": "WEEKEND", "label": "Weekend / Night (2.0x)"}, {"value": "HOLIDAY", "label": "Public Holiday (2.0x)"}]},
+      {"key": "planned_hours", "labelEn": "Planned Hours", "labelKm": "ចំនួនម៉ោង", "type": "number", "required": true, "defaultValue": "2"},
+      {"key": "rate_multiplier", "labelEn": "Rate Multiplier", "labelKm": "មេគុណអត្រា", "type": "number", "defaultValue": "1.5"},
+    ],
   },
   '/hr/performance': {
     id: 'UI-HR-06',
@@ -1186,6 +1437,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'review_period', labelEn: 'Period', labelKm: 'រយៈពេល' },
       { key: 'rating', labelEn: 'Rating', labelKm: 'ពិន្ទុ' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
+    ],
+    createFields: [
+      {"key": "employee_id", "labelEn": "Employee", "labelKm": "បុគ្គលិក", "type": "select", "required": true, "optionsEndpoint": "/hr/employees"},
+      {"key": "review_period", "labelEn": "Review Period (e.g. 2026-Q4)", "labelKm": "រយៈពេល", "required": true, "defaultValue": "2026-Q4"},
+      {"key": "rating", "labelEn": "Rating (1-5)", "labelKm": "ពិន្ទុ (1-5)", "type": "number", "required": true, "defaultValue": "4"},
+      {"key": "comments", "labelEn": "Comments", "labelKm": "មតិយោបល់", "type": "textarea"},
     ],
   },
   '/hr/holidays': {
@@ -1220,6 +1477,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'total_net_base', labelEn: 'Net ($)', labelKm: 'សុទ្ធ ($)' },
       { key: 'status', labelEn: 'Status', labelKm: 'ស្ថានភាព' },
     ],
+    createEndpoint: "/payroll/runs/compute",
+    createFields: [
+      {"key": "pay_year", "labelEn": "Pay Year", "labelKm": "ឆ្នាំ", "type": "number", "required": true, "defaultValue": "2026"},
+      {"key": "pay_month", "labelEn": "Pay Month (1-12)", "labelKm": "ខែ (1-12)", "type": "number", "required": true, "defaultValue": "12"},
+      {"key": "fx_rate_usd_khr", "labelEn": "NBC FX Rate (KHR/USD)", "labelKm": "អត្រាប្តូរប្រាក់ NBC", "type": "number", "required": true, "defaultValue": "4050"},
+    ],
+    actions: [{"key": "approve-post", "labelEn": "Approve & Post GL", "labelKm": "អនុម័ត និងកត់ត្រា", "variant": "success"}],
   },
   '/payroll/payslips': {
     id: 'UI-PAY-02',
@@ -1250,6 +1514,15 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'component_type', labelEn: 'Type', labelKm: 'ប្រភេទ' },
       { key: 'taxable_tos', labelEn: 'Taxable ToS', labelKm: 'ជាប់ពន្ធ ToS' },
     ],
+    createFields: [
+      {"key": "code", "labelEn": "Component Code", "labelKm": "កូដ", "required": true},
+      {"key": "name", "labelEn": "Component Name", "labelKm": "ឈ្មោះសមាសធាតុ", "required": true},
+      {"key": "component_type", "labelEn": "Type", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "EARNING", "required": true, "options": [{"value": "EARNING", "label": "EARNING"}, {"value": "DEDUCTION", "label": "DEDUCTION"}]},
+      {"key": "calc_method", "labelEn": "Calc Method", "labelKm": "វិធីគណនា", "type": "select", "defaultValue": "FIXED", "options": [{"value": "FIXED", "label": "FIXED"}, {"value": "PERCENTAGE", "label": "PERCENTAGE"}]},
+      {"key": "gl_account_id", "labelEn": "GL Expense/Liability Account", "labelKm": "គណនី GL", "type": "select", "required": true, "optionsEndpoint": "/accounting/accounts"},
+      {"key": "taxable_tos", "labelEn": "Taxable ToS", "labelKm": "ជាប់ពន្ធ ToS", "type": "boolean", "defaultValue": "true"},
+      {"key": "nssf_contributable", "labelEn": "NSSF Contributable", "labelKm": "ជាប់ ប.ស.ស", "type": "boolean", "defaultValue": "true"},
+    ],
   },
   '/payroll/statutory': {
     id: 'UI-PAY-04',
@@ -1263,6 +1536,11 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'effective_from', labelEn: 'Effective From', labelKm: 'មានសុពលភាពពី' },
       { key: 'nssf_wage_floor_khr', labelEn: 'NSSF Floor (KHR)', labelKm: 'កម្រិតទាប ប.ស.ស' },
       { key: 'nssf_wage_ceiling_khr', labelEn: 'NSSF Ceiling (KHR)', labelKm: 'កម្រិតខ្ពស់ ប.ស.ស' },
+    ],
+    createFields: [
+      {"key": "code", "labelEn": "Table Code", "labelKm": "កូដ", "required": true},
+      {"key": "effective_from", "labelEn": "Effective From", "labelKm": "មានសុពលភាពពី", "type": "date", "required": true},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "KHR", "options": [{"value": "KHR", "label": "KHR"}, {"value": "USD", "label": "USD"}]},
     ],
   },
   '/assets/depreciation': {
@@ -1291,6 +1569,12 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'description', labelEn: 'Description', labelKm: 'បរិយាយ' },
       { key: 'cost_base', labelEn: 'Cost ($)', labelKm: 'ចំណាយ ($)' },
     ],
+    createFields: [
+      {"key": "asset_id", "labelEn": "Fixed Asset", "labelKm": "ទ្រព្យសកម្ម", "type": "select", "required": true, "optionsEndpoint": "/assets"},
+      {"key": "maintenance_date", "labelEn": "Maintenance Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "description", "labelEn": "Service Description", "labelKm": "បរិយាយ", "required": true},
+      {"key": "cost_base", "labelEn": "Cost ($)", "labelKm": "ចំណាយ ($)", "type": "number", "defaultValue": "100"},
+    ],
   },
   '/expenses/claims': {
     id: 'UI-EXP-01',
@@ -1308,6 +1592,17 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
     actions: [
       { key: 'approve', labelEn: 'Approve', labelKm: 'អនុម័ត', variant: 'outline' },
       { key: 'pay', labelEn: 'Pay', labelKm: 'ទូទាត់', variant: 'success' },
+    ],
+    createFields: [
+      {"key": "expense_account_id", "labelEn": "Expense GL Account", "labelKm": "គណនីចំណាយ", "type": "select", "required": true, "optionsEndpoint": "/accounting/accounts"},
+      {"key": "cost_center_id", "labelEn": "Cost Center", "labelKm": "មជ្ឈមណ្ឌលចំណាយ", "type": "select", "optionsEndpoint": "/org/cost-centers"},
+      {"key": "claim_date", "labelEn": "Claim Date", "labelKm": "កាលបរិច្ឆេទ", "type": "date", "required": true},
+      {"key": "category", "labelEn": "Category", "labelKm": "ប្រភេទ", "type": "select", "defaultValue": "TRAVEL", "required": true, "options": [{"value": "TRAVEL", "label": "Travel"}, {"value": "MEALS", "label": "Meals"}, {"value": "SUPPLIES", "label": "Office Supplies"}, {"value": "UTILITIES", "label": "Utilities"}]},
+      {"key": "description", "labelEn": "Description", "labelKm": "បរិយាយ", "required": true},
+      {"key": "currency", "labelEn": "Currency", "labelKm": "រូបិយប័ណ្ណ", "type": "select", "defaultValue": "USD", "options": [{"value": "USD", "label": "USD"}, {"value": "KHR", "label": "KHR"}]},
+      {"key": "fx_rate_to_base", "labelEn": "FX Rate to Base", "labelKm": "អត្រាប្តូរប្រាក់", "type": "number", "defaultValue": "1"},
+      {"key": "amount_txn", "labelEn": "Amount", "labelKm": "ចំនួនទឹកប្រាក់", "type": "number", "required": true, "defaultValue": "50"},
+      {"key": "tax_txn", "labelEn": "VAT Amount", "labelKm": "ពន្ធអាករ", "type": "number", "defaultValue": "0"},
     ],
   },
   '/expenses/budgets': {
@@ -1360,6 +1655,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'name_en', labelEn: 'Name (EN)', labelKm: 'ឈ្មោះ (EN)' },
       { key: 'name_km', labelEn: 'Name (KM)', labelKm: 'ឈ្មោះ (KM)' },
     ],
+    createFields: [
+      {"key": "code", "labelEn": "Template Code", "labelKm": "កូដគំរូ", "required": true},
+      {"key": "name_en", "labelEn": "Name (EN)", "labelKm": "ឈ្មោះ (EN)", "required": true},
+      {"key": "name_km", "labelEn": "Name (KM)", "labelKm": "ឈ្មោះ (KM)"},
+      {"key": "html_template", "labelEn": "HTML Template Body", "labelKm": "ទម្រង់ HTML", "type": "textarea", "required": true, "defaultValue": "<div><h1>{{ doc_no }}</h1></div>"},
+      {"key": "is_default", "labelEn": "Default Template", "labelKm": "គំរូលំនាំដើម", "type": "boolean", "defaultValue": "false"},
+    ],
   },
   '/admin/settings': {
     id: 'UI-ADM-01',
@@ -1389,6 +1691,13 @@ export const SRS_SCREENS: Record<string, SrsScreenConfig> = {
       { key: 'prefix', labelEn: 'Prefix', labelKm: 'បុព្វបទ' },
       { key: 'seq_year', labelEn: 'Year', labelKm: 'ឆ្នាំ' },
       { key: 'current_value', labelEn: 'Current Seq', labelKm: 'លេខបច្ចុប្បន្ន' },
+    ],
+    createFields: [
+      {"key": "doc_type", "labelEn": "Document Type", "labelKm": "ប្រភេទឯកសារ", "required": true},
+      {"key": "prefix", "labelEn": "Prefix (e.g. INV)", "labelKm": "បុព្វបទ", "required": true},
+      {"key": "seq_year", "labelEn": "Sequence Year", "labelKm": "ឆ្នាំ", "type": "number", "defaultValue": "2026"},
+      {"key": "current_value", "labelEn": "Current Sequence No", "labelKm": "លេខបច្ចុប្បន្ន", "type": "number", "defaultValue": "0"},
+      {"key": "padding", "labelEn": "Zero Padding", "labelKm": "ចំនួនខ្ទង់", "type": "number", "defaultValue": "5"},
     ],
   },
   '/admin/integrations': {

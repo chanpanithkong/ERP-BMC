@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.rbac import ROLE_MATRIX, expand_role_permissions
+from app.core.rbac import PORTAL_ROLE_MATRIX, ROLE_MATRIX, expand_role_permissions
 from app.core.security import hash_password
 from app.core.srs_permissions import SRS_PERMISSIONS
 from app.db.base import DEFAULT_TENANT_ID
@@ -193,6 +193,59 @@ async def _ensure_tenant_and_srs_coa(db: AsyncSession, company_id) -> None:
         for ac_code, ac_name, life in [("IT-EQUIP", "IT & Computer Equipment", 36), ("VEHICLES", "Motor Vehicles", 60), ("FURNITURE", "Office Furniture", 60)]:
             if ac_code not in existing_acats:
                 db.add(FamAssetCategory(company_id=company_id, code=ac_code, name=ac_name, useful_life_months=life, asset_account_id=acct_map["1520"], accum_depr_account_id=acct_map["1590"], depr_expense_account_id=acct_map["6410"]))
+
+    # Ensure CUSTOMER portal role & demo customer account (`customer` / `Customer@2026!`) exist idempotently
+    cust_role = (
+        await db.execute(select(AuthRole).where(AuthRole.company_id == company_id, AuthRole.code == "CUSTOMER"))
+    ).scalar_one_or_none()
+    if not cust_role:
+        cspec = PORTAL_ROLE_MATRIX["CUSTOMER"]
+        cust_role = AuthRole(
+            company_id=company_id,
+            code="CUSTOMER",
+            name_en="Customer",
+            scope=cspec["scope"],
+            permissions=sorted(cspec["permissions"]),
+            confidential_scopes=sorted(cspec["confidential"]),
+        )
+        db.add(cust_role)
+        await db.flush()
+
+    cust_user = (
+        await db.execute(select(AuthUser).where(AuthUser.company_id == company_id, AuthUser.username == "customer"))
+    ).scalar_one_or_none()
+    if not cust_user:
+        first_branch = (
+            await db.execute(select(OrgBranch).where(OrgBranch.company_id == company_id).limit(1))
+        ).scalar_one_or_none()
+        pw_hash = hash_password("Customer@2026!")
+        cust_user = AuthUser(
+            company_id=company_id,
+            tenant_id=DEFAULT_TENANT_ID,
+            username="customer",
+            email="customer@mekongdist.com",
+            full_name_en="Mekong Distribution Co., Ltd.",
+            full_name_km="ក្រុមហ៊ុន មេគង្គ ចែកចាយ",
+            phone="+855 12 888 999",
+            password_hash=pw_hash,
+            password_history=[pw_hash],
+            assigned_branch_ids=[str(first_branch.id)] if first_branch else [],
+            is_super_admin=False,
+        )
+        db.add(cust_user)
+        await db.flush()
+        db.add(AuthUserRole(company_id=company_id, user_id=cust_user.id, role_id=cust_role.id))
+
+    mekong = (
+        await db.execute(
+            select(CrmCustomer).where(CrmCustomer.company_id == company_id, CrmCustomer.customer_code == "CUST-00001")
+        )
+    ).scalar_one_or_none()
+    if mekong and not mekong.email:
+        mekong.email = "customer@mekongdist.com"
+        mekong.customer_tier = "GOLD"
+        mekong.loyalty_points = Decimal("1250.00")
+        mekong.address = "St. 271, Sangkat Tuol Tumpung, Khan Chamkarmon, Phnom Penh"
 
 
 async def seed_initial_data(db: AsyncSession) -> dict:

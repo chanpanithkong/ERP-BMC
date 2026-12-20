@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Modal, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface TenantRow {
@@ -27,6 +27,7 @@ export default function PlatformTenantsPage() {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [planCode, setPlanCode] = useState('ENTERPRISE');
+  const [tenantModalOpen, setTenantModalOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const { data: tenants } = useQuery({ queryKey: ['platform-tenants'], queryFn: () => apiFetch<TenantRow[]>('/platform/tenants') });
@@ -59,27 +60,49 @@ export default function PlatformTenantsPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={ShieldCheck} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={ShieldCheck}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <Button onClick={() => setTenantModalOpen(true)}>
+              <Plus className="size-4" />
+              {isKm ? 'បង្កើត Tenant' : 'Provision Tenant'}
+            </Button>
+          }
+        />
         {err && <Alert tone="danger">{err}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
-        <Card className="p-4">
+        <Modal open={tenantModalOpen} onClose={() => setTenantModalOpen(false)} title={isKm ? '+ បង្កើត Tenant ថ្មី' : 'Provision Tenant Organization'} size="md">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createTenant.mutate();
+              createTenant.mutate(undefined, { onSuccess: () => setTenantModalOpen(false) });
             }}
-            className="grid gap-2 sm:grid-cols-4"
+            className="space-y-4"
           >
-            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={isKm ? 'កូដ Tenant (ឧ. ACME-KH)' : 'Tenant Code (e.g. ACME-KH)'} required />
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={isKm ? 'ឈ្មោះអង្គភាព Tenant' : 'Tenant Organization Name'} required />
-            <NativeSelect value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
-              <option value="STARTER">STARTER</option>
-              <option value="GROWTH">GROWTH</option>
-              <option value="ENTERPRISE">ENTERPRISE</option>
-            </NativeSelect>
-            <Button type="submit" disabled={!code || !name || createTenant.isPending}>{isKm ? '+ បង្កើត Tenant' : '+ Provision Tenant'}</Button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'កូដ Tenant' : 'Tenant Code'} *</label>
+              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ACME-KH" required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះអង្គភាព Tenant' : 'Tenant Organization Name'} *</label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={isKm ? 'ឈ្មោះអង្គភាព Tenant' : 'Tenant Organization Name'} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'គម្រោង' : 'Subscription Plan'}</label>
+              <NativeSelect value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
+                <option value="STARTER">STARTER</option>
+                <option value="GROWTH">GROWTH</option>
+                <option value="ENTERPRISE">ENTERPRISE</option>
+              </NativeSelect>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setTenantModalOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={!code || !name || createTenant.isPending}>{isKm ? '+ បង្កើត Tenant' : '+ Provision Tenant'}</Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
         <Card>
           <CardHeader><CardTitle className="khmer-safe">{isKm ? 'បញ្ជី Tenant ឯករាជ្យតាមអង្គភាព' : 'Tenant Isolation Registry'}</CardTitle></CardHeader>
           <CardContent><DataTable data={tenants || []} columns={cols} searchPlaceholder={isKm ? 'ស្វែងរក Tenant...' : 'Search tenants...'} /></CardContent>

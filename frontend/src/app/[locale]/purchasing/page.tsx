@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { ShoppingBag } from 'lucide-react';
+import { FilePlus2, ShoppingBag } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Button, Card, Input, Modal, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 
@@ -39,6 +39,7 @@ export default function PurchasingPage() {
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState('5');
   const [unitCost, setUnitCost] = useState('700.0000');
+  const [poModalOpen, setPoModalOpen] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -198,45 +199,88 @@ export default function PurchasingPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={ShoppingBag} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={ShoppingBag}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <Button onClick={() => setPoModalOpen(true)}>
+              <FilePlus2 className="size-4" />
+              {t('createPo')}
+            </Button>
+          }
+        />
 
         {err && <Alert tone="danger">{err}</Alert>}
         {scanMsg && <Alert tone="info">{scanMsg}</Alert>}
 
-        <Card className="p-4">
+        <Modal open={poModalOpen} onClose={() => setPoModalOpen(false)} title={t('createPo')} size="lg">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createPo.mutate();
+              createPo.mutate(undefined, { onSuccess: () => setPoModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-6"
+            className="grid gap-4 sm:grid-cols-2"
           >
-            <NativeSelect value={supplierId || suppliers?.[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)}>
-              {suppliers?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {locale === 'km' && s.name_km ? s.name_km : s.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
-              {warehouses?.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
-              {products?.items.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <Input value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} />
-            <Input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} />
-            <Button type="submit">{t('createPo')}</Button>
+            {err && (
+              <div className="sm:col-span-2">
+                <Alert tone="danger">{err}</Alert>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'អ្នកផ្គត់ផ្គង់' : 'Supplier'}
+              </label>
+              <NativeSelect value={supplierId || suppliers?.[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)}>
+                {suppliers?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {locale === 'km' && s.name_km ? s.name_km : s.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ឃ្លាំង' : 'Warehouse'}
+              </label>
+              <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+                {warehouses?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ផលិតផល' : 'Product / SKU'}
+              </label>
+              <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+                {products?.items.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{tCommon('qty')}</label>
+              <Input type="number" step="any" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('unitCost')} (USD)</label>
+              <Input type="number" step="any" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setPoModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createPo.isPending}>
+                {createPo.isPending ? 'Saving...' : t('createPo')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('poTitle')}</h2>

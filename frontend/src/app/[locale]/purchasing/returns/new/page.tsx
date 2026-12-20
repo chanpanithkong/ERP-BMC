@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { ReturnsWorkspace } from '@/components/ReturnsWorkspace';
 
-export default function NewPage() {
-  return <SrsResourceWorkspace route='/purchasing/returns' initialCreateOpen />;
+export default function NewPurchasingReturnPage() {
+  return <ReturnsWorkspace mode="purchasing" initialCreateOpen />;
 }

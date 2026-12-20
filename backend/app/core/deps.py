@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import forbidden, unauthorized
-from app.core.rbac import ROLE_MATRIX, CurrentUserContext, expand_role_permissions, normalize_role_code
+from app.core.rbac import CurrentUserContext, expand_role_permissions, get_role_spec
 from app.core.security import decode_access_token
 from app.db.base import DEFAULT_TENANT_ID
 from app.db.session import get_db, set_rls_context
@@ -66,7 +66,7 @@ async def get_current_user(
     if active_branch and not user.is_super_admin and assigned_branches and active_branch not in assigned_branches:
         raise forbidden("Cross-branch access denied (BR-001)")
 
-    scopes = [ROLE_MATRIX.get(normalize_role_code(rc), {}).get("record_scope", "all") for rc in role_codes]
+    scopes = [(get_role_spec(rc) or {}).get("record_scope", "all") for rc in role_codes]
     record_scope = "all" if "all" in scopes else ("team" if "team" in scopes else "own")
 
     await set_rls_context(

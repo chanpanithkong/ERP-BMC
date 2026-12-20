@@ -74,6 +74,20 @@ async def render_tax_invoice_pdf(
     ).scalar_one_or_none()
     if not inv:
         raise not_found("Sales Invoice", invoice_id)
+    if "CUSTOMER" in ctx.roles and "sales.view" not in ctx.permissions:
+        from app.modules.crm.models import CrmCustomer
+
+        own_cust = (
+            await db.execute(
+                select(CrmCustomer).where(
+                    CrmCustomer.company_id == ctx.company_id,
+                    CrmCustomer.email == ctx.email,
+                    CrmCustomer.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if not own_cust or inv.customer_id != own_cust.id:
+            raise not_found("Sales Invoice", invoice_id)
 
     comp = (await db.execute(select(OrgCompany).where(OrgCompany.id == ctx.company_id))).scalar_one()
     khr_equiv = inv.total_amount_txn * (inv.fx_rate_to_base if inv.fx_rate_to_base > 100 else 4050)

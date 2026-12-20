@@ -4,11 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import { History, KeyRound, Laptop, Lock, ShieldCheck, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, PageHeader } from '@/components/ui/primitives';
-import { apiFetch, getStoredUser } from '@/lib/api';
+import { apiFetch, AuthUserSession, getStoredUser } from '@/lib/api';
 
 interface SessionRow {
   id: string;
@@ -33,7 +33,11 @@ export default function AccountSecurityPage() {
   const locale = useLocale();
   const isKm = locale === 'km';
   const qc = useQueryClient();
-  const user = getStoredUser();
+  const [user, setUser] = useState<AuthUserSession | null>(null);
+
+  useEffect(() => {
+    setUser(getStoredUser());
+  }, []);
 
   const [provisioningUri, setProvisioningUri] = useState('');
   const [backupCodes, setBackupCodes] = useState<string[]>([]);

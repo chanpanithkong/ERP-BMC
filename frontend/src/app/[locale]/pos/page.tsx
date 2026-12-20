@@ -1,12 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { QrCode, RefreshCw, ShoppingCart, Store, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FileText, QrCode, RefreshCw, ShoppingCart, Store, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
 import { Alert, Badge, Button, Card, Input, PageHeader } from '@/components/ui/primitives';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getStoredToken } from '@/lib/api';
 import {
   clearSyncedPosOrders,
   enqueueOfflinePosOrder,
@@ -33,6 +33,7 @@ export default function PosTerminalPage() {
   const t = useTranslations('pages.pos');
   const tCommon = useTranslations('common');
   const locale = useLocale();
+  const qc = useQueryClient();
   const [shiftId, setShiftId] = useState<string>('');
   const [terminalId, setTerminalId] = useState<string>('');
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -44,6 +45,9 @@ export default function PosTerminalPage() {
   const [isOnline, setIsOnline] = useState(true);
   const [offlineQueue, setOfflineQueue] = useState<OfflinePosOrder[]>([]);
   const [statusMsg, setStatusMsg] = useState<string>('');
+  const [countedUsd, setCountedUsd] = useState('');
+  const [cashDropUsd, setCashDropUsd] = useState('20');
+  const [khqrInfo, setKhqrInfo] = useState<{ md5: string; qr_string: string } | null>(null);
 
   const { data: productsData } = useQuery({
     queryKey: ['pos-products'],
@@ -91,6 +95,54 @@ export default function PosTerminalPage() {
     });
     setShiftId(res.id);
     setStatusMsg(`${res.shift_no} ($100.00 + 200,000 ៛)`);
+    qc.invalidateQueries({ queryKey: ['pos-shifts'] });
+  };
+
+  const runXReport = async (sid: string) => {
+    const rep = await apiFetch<{ shift_no: string; orders_count: number; total_sales_usd: string; expected_cash_usd: string }>(`/pos/shifts/${sid}/xreport`);
+    setStatusMsg(`X-Report (${rep.shift_no}): ${rep.orders_count} orders · Sales $${rep.total_sales_usd} · Expected Cash $${rep.expected_cash_usd}`);
+  };
+
+  const recordCashDrop = async (sid: string, mvType: 'cash_in' | 'cash_out') => {
+    const res = await apiFetch<{ expected_cash_usd: string }>(`/pos/shifts/${sid}/cash-movement`, {
+      method: 'POST',
+      body: JSON.stringify({ movement_type: mvType, currency_code: 'USD', amount: cashDropUsd || '20', reason: `POS ${mvType}` }),
+    });
+    setStatusMsg(`Cash movement (${mvType} $${cashDropUsd}) recorded. Expected cash: $${res.expected_cash_usd}`);
+    qc.invalidateQueries({ queryKey: ['pos-shifts'] });
+  };
+
+  const closeActiveShift = async (sid: string, expectedUsd: string) => {
+    const amt = countedUsd || expectedUsd;
+    const res = await apiFetch<{ status: string; variance_usd: string }>(`/pos/shifts/${sid}/close`, {
+      method: 'POST',
+      body: JSON.stringify({ counted_cash_usd: amt, counted_cash_khr: '0' }),
+    });
+    if (shiftId === sid) setShiftId('');
+    setStatusMsg(`Shift closed (${res.status}) · Variance: $${res.variance_usd}`);
+    qc.invalidateQueries({ queryKey: ['pos-shifts'] });
+  };
+
+  const generateKhqr = async () => {
+    if (totalUsd <= 0) return;
+    const res = await apiFetch<{ md5: string; qr_string: string }>('/pos/khqr/generate', {
+      method: 'POST',
+      body: JSON.stringify({ source_type: 'pos_order', currency_code: 'USD', amount: totalUsd.toFixed(2) }),
+    });
+    setKhqrInfo(res);
+    setPaidUsd('0');
+    setPaidKhr('0');
+    setPaidKhqr(totalUsd.toFixed(2));
+    setStatusMsg(`Bakong KHQR generated (MD5: ${res.md5.slice(0, 10)}...)`);
+  };
+
+  const openPosReceiptPdf = async (orderId: string) => {
+    const token = getStoredToken();
+    const res = await fetch(`/api/v1/pos/orders/${orderId}/receipt/pdf`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const blob = await res.blob();
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
   };
 
   const addProductToCart = (prod: ProductItem) => {
@@ -301,18 +353,14 @@ export default function PosTerminalPage() {
                 </div>
               </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={() => {
-                  setPaidUsd('0');
-                  setPaidKhr('0');
-                  setPaidKhqr(totalUsd.toFixed(2));
-                }}
-              >
+              <Button type="button" variant="outline" className="w-full" onClick={generateKhqr}>
                 <QrCode /> {t('payKhqr')}
               </Button>
+              {khqrInfo && (
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-2 text-[11px] font-mono break-all">
+                  Bakong KHQR MD5: {khqrInfo.md5}
+                </div>
+              )}
 
               <Button type="button" onClick={checkout} className="h-10 w-full">
                 {t('completeSale')}
@@ -322,14 +370,32 @@ export default function PosTerminalPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="p-4 space-y-2">
-            <h2 className="text-sm font-semibold">POS Shifts ({shifts?.length || 0})</h2>
-            <div className="space-y-1.5 text-xs">
+          <Card className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">POS Shifts ({shifts?.length || 0})</h2>
+              <div className="flex items-center gap-1.5 text-xs">
+                <Input value={cashDropUsd} onChange={(e) => setCashDropUsd(e.target.value)} className="h-7 w-20 text-xs" placeholder="Drop $" />
+                <Input value={countedUsd} onChange={(e) => setCountedUsd(e.target.value)} className="h-7 w-24 text-xs" placeholder="Close Count $" />
+              </div>
+            </div>
+            <div className="space-y-2 text-xs">
               {shifts?.slice(0, 8).map((s) => (
-                <div key={s.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
-                  <span className="font-mono font-medium">{s.shift_no}</span>
-                  <span>Expected: ${Number(s.expected_cash_usd).toFixed(2)}</span>
-                  <Badge tone={s.status === 'OPEN' ? 'success' : 'default'}>{s.status}</Badge>
+                <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-2">
+                  <div>
+                    <span className="font-mono font-medium">{s.shift_no}</span>
+                    <span className="ml-2 text-muted-foreground">Exp: ${Number(s.expected_cash_usd).toFixed(2)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge tone={s.status === 'OPEN' ? 'success' : 'default'}>{s.status}</Badge>
+                    <Button size="xs" variant="outline" onClick={() => runXReport(s.id)}>X-Rep</Button>
+                    {s.status === 'OPEN' && (
+                      <>
+                        <Button size="xs" variant="outline" onClick={() => { setShiftId(s.id); setStatusMsg(`Using shift ${s.shift_no}`); }}>Select</Button>
+                        <Button size="xs" variant="outline" onClick={() => recordCashDrop(s.id, 'cash_out')}>Drop</Button>
+                        <Button size="xs" variant="destructive" onClick={() => closeActiveShift(s.id, s.expected_cash_usd)}>Close</Button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
               {!shifts?.length && <p className="text-muted-foreground">No shifts opened yet.</p>}
@@ -340,10 +406,15 @@ export default function PosTerminalPage() {
             <h2 className="text-sm font-semibold">Recent POS Orders ({posOrders?.length || 0})</h2>
             <div className="space-y-1.5 text-xs">
               {posOrders?.slice(0, 8).map((o) => (
-                <div key={o.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
+                <div key={o.id} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
                   <span className="font-mono font-medium">{o.doc_no}</span>
                   <span>${Number(o.total_usd).toFixed(2)} (KHQR: ${Number(o.paid_khqr_usd).toFixed(2)})</span>
-                  <Badge tone="success">{o.status}</Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone="success">{o.status}</Badge>
+                    <Button size="xs" variant="outline" onClick={() => openPosReceiptPdf(o.id)}>
+                      <FileText className="size-3" /> PDF
+                    </Button>
+                  </div>
                 </div>
               ))}
               {!posOrders?.length && <p className="text-muted-foreground">No synced POS receipts yet.</p>}

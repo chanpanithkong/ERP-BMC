@@ -1,5 +1,1 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
-
-export default function NewPage() {
-  return <SrsResourceWorkspace route='/accounting/accounts' initialCreateOpen />;
-}
+export { default } from '../page';

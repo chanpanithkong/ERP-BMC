@@ -78,6 +78,26 @@ ROLE_SHORT_CODES: dict[str, str] = {
     "RO": "READ_ONLY",
 }
 
+PORTAL_ROLE_SHORT_CODES: dict[str, str] = {
+    "CU": "CUSTOMER",
+}
+
+PORTAL_ROLE_MATRIX: dict[str, dict[str, Any]] = {
+    "CUSTOMER": {
+        "short": "CU",
+        "scope": "OWN",
+        "record_scope": "own",
+        "permissions": {
+            "customer_portal.*",
+            "docs.view",
+            "docs.create",
+            "ntf.view",
+            "notifications.view",
+        },
+        "confidential": set(),
+    },
+}
+
 MANDATORY_MFA_ROLES: set[str] = {"SUPER_ADMIN", "COMPANY_ADMIN", "FINANCE_MANAGER", "PAYROLL_OFFICER"}
 
 # 22 Enterprise Roles (Table 16.1)
@@ -337,15 +357,19 @@ class CurrentUserContext:
 
 def normalize_role_code(role_code: str) -> str:
     up = role_code.strip().upper()
-    return ROLE_SHORT_CODES.get(up, up)
+    return ROLE_SHORT_CODES.get(up, PORTAL_ROLE_SHORT_CODES.get(up, up))
+
+
+def get_role_spec(role_code: str) -> Optional[dict[str, Any]]:
+    canonical = normalize_role_code(role_code)
+    return ROLE_MATRIX.get(canonical) or PORTAL_ROLE_MATRIX.get(canonical)
 
 
 def expand_role_permissions(roles: Iterable[str]) -> tuple[set[str], set[str]]:
     perms: set[str] = set()
     conf: set[str] = set()
     for role in roles:
-        canonical = normalize_role_code(role)
-        spec = ROLE_MATRIX.get(canonical)
+        spec = get_role_spec(role)
         if spec:
             perms |= spec["permissions"]
             conf |= spec["confidential"]

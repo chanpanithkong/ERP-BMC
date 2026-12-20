@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Database, Download, HardDrive, Settings } from 'lucide-react';
+import { Database, Download, HardDrive, Plus, Settings } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, PageHeader, Select } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, Modal, PageHeader, Select } from '@/components/ui/primitives';
 import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 
 interface AuditRow {
@@ -37,6 +37,7 @@ export default function AdminPage() {
   const [intName, setIntName] = useState('');
   const [intProvider, setIntProvider] = useState('WEBHOOK');
   const [intUrl, setIntUrl] = useState('https://hooks.ictbmc.com/erp-events');
+  const [intModalOpen, setIntModalOpen] = useState(false);
   const { data: logs } = useQuery({ queryKey: ['sys-audit'], queryFn: () => apiFetch<AuditRow[]>('/admin/audit-logs') });
   const { data: seqs } = useQuery({ queryKey: ['sys-seq'], queryFn: () => apiFetch<Array<{ doc_type: string; prefix: string; seq_year: number; current_value: number }>>('/admin/sequences') });
   const { data: imports } = useQuery({ queryKey: ['sys-imports'], queryFn: () => apiFetch<Array<{ id: string; entity_type: string; file_name: string; status: string; total_rows: number; success_rows: number; error_rows: number }>>('/admin/imports') });
@@ -211,33 +212,57 @@ export default function AdminPage() {
             </div>
           </Card>
           <Card className="p-4 space-y-3">
-            <h2 className="text-sm font-semibold khmer-safe">
-              {isKm ? `ការតភ្ជាប់ប្រព័ន្ធខាងក្រៅ (${integrations?.length || 0})` : `Configured Integrations (${integrations?.length || 0})`}
-            </h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                addIntegration.mutate();
-              }}
-              className="grid gap-2 sm:grid-cols-4"
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold khmer-safe">
+                {isKm ? `ការតភ្ជាប់ប្រព័ន្ធខាងក្រៅ (${integrations?.length || 0})` : `Configured Integrations (${integrations?.length || 0})`}
+              </h2>
+              <Button size="sm" variant="outline" onClick={() => setIntModalOpen(true)}>
+                <Plus className="size-3.5" /> + Integration
+              </Button>
+            </div>
+            <Modal
+              open={intModalOpen}
+              onClose={() => setIntModalOpen(false)}
+              title={isKm ? 'បន្ថែមការតភ្ជាប់ប្រព័ន្ធខាងក្រៅ' : 'Configure External Integration'}
+              size="md"
             >
-              <Input value={intName} onChange={(e) => setIntName(e.target.value)} placeholder="Name" required />
-              <Select
-                value={intProvider}
-                onChange={setIntProvider}
-                searchable={false}
-                options={[
-                  { value: 'WEBHOOK', label: 'WEBHOOK' },
-                  { value: 'CAMINVOICE', label: 'CAMINVOICE (GDT)' },
-                  { value: 'BAKONG_KHQR', label: 'BAKONG KHQR (NBC)' },
-                  { value: 'TELEGRAM', label: 'TELEGRAM BOT' },
-                  { value: 'BIOMETRIC', label: 'BIOMETRIC DEVICE' },
-                  { value: 'OIDC_SSO', label: 'OIDC / SSO' },
-                ]}
-              />
-              <Input value={intUrl} onChange={(e) => setIntUrl(e.target.value)} placeholder="Endpoint URL" required />
-              <Button type="submit" size="sm">+ Integration</Button>
-            </form>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addIntegration.mutate(undefined, { onSuccess: () => setIntModalOpen(false) });
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Integration Name *</label>
+                  <Input value={intName} onChange={(e) => setIntName(e.target.value)} placeholder="Name" required />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Provider</label>
+                  <Select
+                    value={intProvider}
+                    onChange={setIntProvider}
+                    searchable={false}
+                    options={[
+                      { value: 'WEBHOOK', label: 'WEBHOOK' },
+                      { value: 'CAMINVOICE', label: 'CAMINVOICE (GDT)' },
+                      { value: 'BAKONG_KHQR', label: 'BAKONG KHQR (NBC)' },
+                      { value: 'TELEGRAM', label: 'TELEGRAM BOT' },
+                      { value: 'BIOMETRIC', label: 'BIOMETRIC DEVICE' },
+                      { value: 'OIDC_SSO', label: 'OIDC / SSO' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Endpoint URL *</label>
+                  <Input value={intUrl} onChange={(e) => setIntUrl(e.target.value)} placeholder="Endpoint URL" required />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                  <Button type="button" variant="outline" onClick={() => setIntModalOpen(false)}>Cancel</Button>
+                  <Button type="submit">+ Integration</Button>
+                </div>
+              </form>
+            </Modal>
             <div className="space-y-1.5 text-xs">
               {integrations?.map((ep) => (
                 <div key={ep.id} className="flex justify-between rounded border px-2.5 py-1.5">

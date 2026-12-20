@@ -2,12 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Download, ExternalLink, FilePlus2, FileText, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink, FilePlus2, FileText, Pencil, RefreshCw } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, DropdownButton, Input, PageHeader, Select, StatusBadge } from '@/components/ui/primitives';
+import { buildSrsPayload, initSrsFormState, SrsFieldGrid } from '@/components/SrsFieldInputs';
+import { Alert, Badge, Button, Card, DropdownButton, Modal, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { Link } from '@/i18n/routing';
 import { apiFetch, getStoredToken } from '@/lib/api';
 import { SRS_SCREENS } from '@/lib/srs-screens';
@@ -24,15 +25,13 @@ export function SrsResourceWorkspace({
   const locale = useLocale();
   const qc = useQueryClient();
   const cfg = SRS_SCREENS[route];
+  const createFields = cfg?.createFields || [];
+  const editFields = cfg?.editFields || createFields;
+  const canEdit = cfg?.allowEdit !== false && editFields.length > 0;
 
   const [showCreate, setShowCreate] = useState(initialCreateOpen);
-  const [formState, setFormState] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const f of cfg?.createFields || []) {
-      init[f.key] = f.defaultValue ?? '';
-    }
-    return init;
-  });
+  const [editingRow, setEditingRow] = useState<RowObj | null>(null);
+  const [formState, setFormState] = useState<Record<string, string>>(() => initSrsFormState(createFields));
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -45,18 +44,12 @@ export function SrsResourceWorkspace({
   const rows: RowObj[] = Array.isArray(rawData)
     ? rawData
     : Array.isArray((rawData as { items?: RowObj[] } | undefined)?.items)
-      ? ((rawData as { items: RowObj[] }).items)
+      ? (rawData as { items: RowObj[] }).items
       : [];
 
   const createMutation = useMutation({
     mutationFn: () => {
-      const payload: Record<string, unknown> = {};
-      for (const f of cfg.createFields || []) {
-        const val = formState[f.key] ?? '';
-        if (f.type === 'boolean') payload[f.key] = val === 'true' || val === '1';
-        else if (f.type === 'number') payload[f.key] = Number(val || 0);
-        else payload[f.key] = val;
-      }
+      const payload = buildSrsPayload(createFields, formState);
       return apiFetch<RowObj>(cfg.createEndpoint || cfg.apiEndpoint, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -66,6 +59,30 @@ export function SrsResourceWorkspace({
       setErr('');
       setMsg(locale === 'km' ? 'បានបង្កើតទិន្នន័យដោយជោគជ័យ។' : 'Record created successfully.');
       setShowCreate(false);
+      setFormState(initSrsFormState(createFields));
+      qc.invalidateQueries({ queryKey: ['srs-screen', route] });
+    },
+    onError: (e: Error) => {
+      setMsg('');
+      setErr(e.message);
+    },
+  });
+
+  const editMutation = useMutation({
+    mutationFn: () => {
+      if (!editingRow?.id) throw new Error('Missing record id');
+      const rv = typeof editingRow.row_version === 'number' ? editingRow.row_version : undefined;
+      const payload = buildSrsPayload(editFields, formState, rv);
+      const base = cfg.apiEndpoint.split('?')[0];
+      return apiFetch<RowObj>(`${base}/${String(editingRow.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: () => {
+      setErr('');
+      setMsg(locale === 'km' ? 'បានកែប្រែទិន្នន័យដោយជោគជ័យ។' : 'Record updated successfully.');
+      setEditingRow(null);
       qc.invalidateQueries({ queryKey: ['srs-screen', route] });
     },
     onError: (e: Error) => {
@@ -156,6 +173,20 @@ export function SrsResourceWorkspace({
               <ExternalLink className="size-3" />
               {locale === 'km' ? 'លម្អិត' : 'Detail'}
             </Link>
+            {canEdit && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingRow(row.original);
+                  setFormState(initSrsFormState(editFields, row.original));
+                }}
+              >
+                <Pencil className="size-3" />
+                {locale === 'km' ? 'កែប្រែ' : 'Edit'}
+              </Button>
+            )}
             {(cfg.actions || []).length === 1 && (
               <Button
                 size="xs"
@@ -189,6 +220,9 @@ export function SrsResourceWorkspace({
     },
   ];
 
+  const activeFormFields = editingRow ? editFields : createFields;
+  const formVisible = Boolean(editingRow || (showCreate && createFields.length > 0));
+
   return (
     <ErpShell>
       <div className="space-y-5">
@@ -205,8 +239,15 @@ export function SrsResourceWorkspace({
                 <Download className="size-3.5" />
                 CSV
               </Button>
-              {cfg.createFields && cfg.createFields.length > 0 && (
-                <Button size="sm" onClick={() => setShowCreate((v) => !v)}>
+              {createFields.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditingRow(null);
+                    setFormState(initSrsFormState(createFields));
+                    setShowCreate((v) => !v);
+                  }}
+                >
                   <FilePlus2 className="size-3.5" />
                   {locale === 'km' ? 'បង្កើតថ្មី' : 'New Record'}
                 </Button>
@@ -218,54 +259,61 @@ export function SrsResourceWorkspace({
         {msg && <Alert tone="success">{msg}</Alert>}
         {err && <Alert tone="danger">{err}</Alert>}
 
-        {showCreate && cfg.createFields && cfg.createFields.length > 0 && (
-          <Card className="p-5">
-            <h2 className="mb-3 text-sm font-semibold">
-              {locale === 'km' ? 'បង្កើតទិន្នន័យថ្មី' : `Create New ${cfg.titleEn}`}
-            </h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                createMutation.mutate();
-              }}
-              className="grid gap-3 md:grid-cols-3"
-            >
-              {cfg.createFields.map((f) => (
-                <div key={f.key} className="space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">
-                    {locale === 'km' ? f.labelKm : f.labelEn}
-                  </label>
-                  {f.type === 'boolean' ? (
-                    <Select
-                      value={formState[f.key] || 'true'}
-                      onChange={(val) => setFormState((prev) => ({ ...prev, [f.key]: val }))}
-                      searchable={false}
-                      options={[
-                        { value: 'true', label: locale === 'km' ? 'បាទ/ចាស (Yes)' : 'Yes (Active)' },
-                        { value: 'false', label: locale === 'km' ? 'ទេ (No)' : 'No (Inactive)' },
-                      ]}
-                    />
-                  ) : (
-                    <Input
-                      type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'}
-                      required={f.required}
-                      value={formState[f.key] ?? ''}
-                      onChange={(e) => setFormState((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    />
-                  )}
-                </div>
-              ))}
-              <div className="flex items-end gap-2 md:col-span-3">
-                <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? 'Saving...' : locale === 'km' ? 'រក្សាទុក' : 'Save'}
-                </Button>
-                <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>
-                  {locale === 'km' ? 'បោះបង់' : 'Cancel'}
-                </Button>
+        <Modal
+          open={Boolean(formVisible && activeFormFields.length > 0)}
+          onClose={() => {
+            setShowCreate(false);
+            setEditingRow(null);
+          }}
+          title={
+            editingRow
+              ? `${locale === 'km' ? 'កែប្រែទិន្នន័យ' : 'Edit'} ${cfg.titleEn} — #${String(editingRow.id).slice(0, 8)}`
+              : locale === 'km'
+                ? 'បង្កើតទិន្នន័យថ្មី'
+                : `Create New ${cfg.titleEn}`
+          }
+          size="lg"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (editingRow) editMutation.mutate();
+              else createMutation.mutate();
+            }}
+            className="grid gap-3 md:grid-cols-3"
+          >
+            {err && (
+              <div className="md:col-span-3">
+                <Alert tone="danger">{err}</Alert>
               </div>
-            </form>
-          </Card>
-        )}
+            )}
+            <SrsFieldGrid
+              fields={activeFormFields}
+              locale={locale}
+              formState={formState}
+              onChange={(k, v) => setFormState((prev) => ({ ...prev, [k]: v }))}
+            />
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 md:col-span-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingRow(null);
+                }}
+              >
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending || editMutation.isPending}>
+                {createMutation.isPending || editMutation.isPending
+                  ? 'Saving...'
+                  : locale === 'km'
+                    ? 'រក្សាទុក'
+                    : 'Save'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         {isLoading ? (
           <Card className="p-8 text-center text-sm text-muted-foreground">

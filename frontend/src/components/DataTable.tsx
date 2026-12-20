@@ -48,26 +48,27 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/35 px-4 py-3">
         <div className="relative w-full max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={globalFilter ?? ''}
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={searchPlaceholder || tCommon('filterRecords')}
-            className="h-8 pl-8 text-xs"
+            className="h-9 pl-8 text-xs"
           />
         </div>
-        <span className="text-xs text-muted-foreground tabular">
-          {totalFiltered === 0 ? '0' : `${startRow}–${endRow} / ${totalFiltered}`} {tCommon('records')}
+        <span className="text-xs text-muted-foreground tabular khmer-safe">
+          <b className="font-semibold text-foreground">{totalFiltered === 0 ? '0' : `${startRow}–${endRow}`}</b> /{' '}
+          <b className="font-semibold text-foreground">{totalFiltered}</b> {tCommon('records')}
         </span>
       </div>
 
       <div className="relative w-full overflow-x-auto scrollbar-thin">
         <table className="w-full caption-bottom text-sm">
-          <thead className="sticky top-0 z-[1] bg-muted/60 backdrop-blur [&_tr]:border-b">
+          <thead className="sticky top-0 z-[1] border-b border-border bg-muted/50 backdrop-blur">
             {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id} className="border-b">
+              <tr key={hg.id}>
                 {hg.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
@@ -77,7 +78,7 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
                       aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                       className={cn(
-                        'h-10 px-4 text-left align-middle text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase',
+                        'h-10 px-4 text-left align-middle text-xs font-medium tracking-wider whitespace-nowrap text-muted-foreground uppercase',
                         canSort && 'cursor-pointer select-none transition-colors hover:text-foreground'
                       )}
                     >
@@ -117,7 +118,7 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
               </tr>
             ) : (
               table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="border-b transition-colors hover:bg-muted/40">
+                <tr key={row.id} className="border-b border-border/60 transition-colors hover:bg-muted/35">
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-4 py-3 align-middle text-[13px]">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -130,7 +131,7 @@ export function DataTable<TData>({ columns, data, searchPlaceholder }: DataTable
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="tabular">
             {tCommon('page')} {pageIndex + 1} {tCommon('of')} {Math.max(1, table.getPageCount())}

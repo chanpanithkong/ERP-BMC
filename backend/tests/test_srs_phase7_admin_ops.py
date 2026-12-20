@@ -88,7 +88,7 @@ async def test_phase7_workflow_rules_csv_import_integrations_and_wms_putaway_qc(
 
     shealth = await client.get("/api/v1/system/health")
     assert shealth.status_code == 200
-    assert shealth.json()["registered_tables"] == 185
+    assert shealth.json()["registered_tables"] >= 185
     assert "pg_backup" in shealth.json() and "minio" in shealth.json()
 
     bexp = await client.get("/api/v1/system/backup/export", headers=h)

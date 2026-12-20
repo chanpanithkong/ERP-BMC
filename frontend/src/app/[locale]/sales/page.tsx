@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { FileText, ShoppingCart } from 'lucide-react';
+import { FilePlus2, FileText, Plus, ShoppingCart } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Button, Card, Input, Modal, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 
 interface InvoiceRow {
@@ -40,6 +40,9 @@ export default function SalesPage() {
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState('1');
   const [unitPrice, setUnitPrice] = useState('1000.0000');
+  const [returnReason, setReturnReason] = useState('Customer Return');
+  const [soModalOpen, setSoModalOpen] = useState(false);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [err, setErr] = useState('');
 
   const { data: invoices } = useQuery({ queryKey: ['sales-invoices'], queryFn: () => apiFetch<InvoiceRow[]>('/sales/invoices') });
@@ -57,7 +60,7 @@ export default function SalesPage() {
           customer_id: customerId || customers?.items[0]?.id,
           warehouse_id: warehouseId || warehouses?.[0]?.id,
           return_date: new Date().toISOString().slice(0, 10),
-          reason: 'Customer Return',
+          reason: returnReason || 'Customer Return',
           lines: [{ product_id: productId || products?.items[0]?.id, qty_returned: qty, unit_price_txn: unitPrice }],
         }),
       }),
@@ -166,51 +169,176 @@ export default function SalesPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={ShoppingCart} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={ShoppingCart}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setReturnModalOpen(true)}
+                disabled={!customers?.items?.length || !products?.items?.length}
+              >
+                <Plus className="size-4" />
+                {locale === 'km' ? 'បង្កើតការបង្វិលទំនិញ' : 'Create Return'}
+              </Button>
+              <Button onClick={() => setSoModalOpen(true)}>
+                <FilePlus2 className="size-4" />
+                {t('newSo')}
+              </Button>
+            </div>
+          }
+        />
 
         {err && <Alert tone="danger">{err}</Alert>}
 
-        <Card className="p-4">
+        <Modal open={soModalOpen} onClose={() => setSoModalOpen(false)} title={t('newSo')} size="lg">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createSo.mutate();
+              createSo.mutate(undefined, { onSuccess: () => setSoModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-6"
+            className="grid gap-4 sm:grid-cols-2"
           >
-            <NativeSelect value={customerId || customers?.items[0]?.id || ''} onChange={(e) => setCustomerId(e.target.value)}>
-              {customers?.items.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {locale === 'km' && c.name_km ? c.name_km : c.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
-              {warehouses?.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              value={productId || products?.items[0]?.id || ''}
-              onChange={(e) => {
-                setProductId(e.target.value);
-                const found = products?.items.find((x) => x.id === e.target.value);
-                if (found) setUnitPrice(found.sales_price);
-              }}
-            >
-              {products?.items.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <Input value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} />
-            <Input value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={t('unitPrice')} />
-            <Button type="submit">{t('newSo')}</Button>
+            {err && (
+              <div className="sm:col-span-2">
+                <Alert tone="danger">{err}</Alert>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'អតិថិជន' : 'Customer'}
+              </label>
+              <NativeSelect value={customerId || customers?.items[0]?.id || ''} onChange={(e) => setCustomerId(e.target.value)}>
+                {customers?.items.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {locale === 'km' && c.name_km ? c.name_km : c.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ឃ្លាំង' : 'Warehouse'}
+              </label>
+              <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+                {warehouses?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ផលិតផល' : 'Product / SKU'}
+              </label>
+              <NativeSelect
+                value={productId || products?.items[0]?.id || ''}
+                onChange={(e) => {
+                  setProductId(e.target.value);
+                  const found = products?.items.find((x) => x.id === e.target.value);
+                  if (found) setUnitPrice(found.sales_price);
+                }}
+              >
+                {products?.items.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{tCommon('qty')}</label>
+              <Input type="number" step="any" min="0.0001" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={tCommon('qty')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('unitPrice')} (USD)</label>
+              <Input type="number" step="any" min="0" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={t('unitPrice')} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setSoModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createSo.isPending}>
+                {createSo.isPending ? 'Saving...' : t('newSo')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
+
+        <Modal
+          open={returnModalOpen}
+          onClose={() => setReturnModalOpen(false)}
+          title={locale === 'km' ? 'បង្កើតការបង្វិលទំនិញលក់' : 'Create Sales Return (PR-03)'}
+          size="lg"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createReturn.mutate(undefined, { onSuccess: () => setReturnModalOpen(false) });
+            }}
+            className="grid gap-4 sm:grid-cols-2"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'អតិថិជន' : 'Customer'}
+              </label>
+              <NativeSelect value={customerId || customers?.items[0]?.id || ''} onChange={(e) => setCustomerId(e.target.value)}>
+                {customers?.items.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {locale === 'km' && c.name_km ? c.name_km : c.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ឃ្លាំង' : 'Warehouse'}
+              </label>
+              <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+                {warehouses?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ផលិតផល' : 'Returned Product'}
+              </label>
+              <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+                {products?.items.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{tCommon('qty')}</label>
+              <Input type="number" step="any" min="0.0001" value={qty} onChange={(e) => setQty(e.target.value)} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('unitPrice')} (USD)</label>
+              <Input type="number" step="any" min="0" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} required />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-medium text-muted-foreground">Reason</label>
+              <Input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setReturnModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createReturn.isPending}>
+                {createReturn.isPending ? 'Saving...' : '+ Create Return'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('ordersTitle')}</h2>
@@ -225,7 +353,7 @@ export default function SalesPage() {
         <Card className="p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Sales Returns (PR-03 Stock + GL Reversal)</h2>
-            <Button size="sm" variant="outline" onClick={() => createReturn.mutate()} disabled={!customers?.items?.length || !products?.items?.length}>+ Create Return</Button>
+            <Button size="sm" variant="outline" onClick={() => setReturnModalOpen(true)} disabled={!customers?.items?.length || !products?.items?.length}>+ Create Return</Button>
           </div>
           <DataTable
             columns={[

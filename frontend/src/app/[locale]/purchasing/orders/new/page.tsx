@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { CommercialDocumentWorkspace } from '@/components/CommercialDocumentWorkspace';
 
-export default function NewPage() {
-  return <SrsResourceWorkspace route='/purchasing/orders' initialCreateOpen />;
+export default function NewPurchaseOrderPage() {
+  return <CommercialDocumentWorkspace mode="purchase_order" initialCreateOpen />;
 }

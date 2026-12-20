@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { JournalsWorkspace } from '@/components/JournalsWorkspace';
 
-export default function Page() {
-  return <SrsResourceWorkspace route='/accounting/journals' />;
+export default function JournalsPage() {
+  return <JournalsWorkspace />;
 }

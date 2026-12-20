@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Package } from 'lucide-react';
+import { Package, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Modal, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 
@@ -60,6 +60,7 @@ export default function InventoryPage() {
   const [productId, setProductId] = useState('');
   const [qtyDelta, setQtyDelta] = useState('10');
   const [unitCost, setUnitCost] = useState('80.0000');
+  const [adjModalOpen, setAdjModalOpen] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -130,44 +131,78 @@ export default function InventoryPage() {
           title={t('title')}
           description={t('desc')}
           actions={
-            valuation ? (
-              <Badge tone="info" className="font-mono text-xs">
-                Total Valuation: ${Number(valuation.total_valuation_base).toLocaleString()}
-              </Badge>
-            ) : null
+            <div className="flex flex-wrap items-center gap-2">
+              {valuation && (
+                <Badge tone="info" className="h-7 px-3 font-mono text-xs">
+                  Total Valuation: ${Number(valuation.total_valuation_base).toLocaleString()}
+                </Badge>
+              )}
+              <Button onClick={() => setAdjModalOpen(true)}>
+                <Plus className="size-4" />
+                {t('postAdj')}
+              </Button>
+            </div>
           }
         />
 
         {err && <Alert tone="danger">{err}</Alert>}
         {scanMsg && <Alert tone="info">{scanMsg}</Alert>}
 
-        <Card className="p-4">
+        <Modal open={adjModalOpen} onClose={() => setAdjModalOpen(false)} title={t('postAdj')} size="lg">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              adjustStock.mutate();
+              adjustStock.mutate(undefined, { onSuccess: () => setAdjModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-5"
+            className="grid gap-4 sm:grid-cols-2"
           >
-            <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
-              {warehouses?.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {locale === 'km' && w.name_km ? w.name_km : w.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
-              {products?.items.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <Input value={qtyDelta} onChange={(e) => setQtyDelta(e.target.value)} placeholder={t('qtyDelta')} />
-            <Input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} />
-            <Button type="submit">{t('postAdj')}</Button>
+            {err && (
+              <div className="sm:col-span-2">
+                <Alert tone="danger">{err}</Alert>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ឃ្លាំង' : 'Warehouse'}
+              </label>
+              <NativeSelect value={warehouseId || warehouses?.[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+                {warehouses?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {locale === 'km' && w.name_km ? w.name_km : w.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {locale === 'km' ? 'ផលិតផល' : 'Product / SKU'}
+              </label>
+              <NativeSelect value={productId || products?.items[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+                {products?.items.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {locale === 'km' && p.name_km ? p.name_km : p.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('qtyDelta')}</label>
+              <Input type="number" step="any" value={qtyDelta} onChange={(e) => setQtyDelta(e.target.value)} placeholder={t('qtyDelta')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('unitCost')} (USD)</label>
+              <Input type="number" step="any" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder={t('unitCost')} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setAdjModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={adjustStock.isPending}>
+                {adjustStock.isPending ? 'Saving...' : t('postAdj')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('balancesTitle')}</h2>

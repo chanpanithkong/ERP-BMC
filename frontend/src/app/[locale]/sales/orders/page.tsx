@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { CommercialDocumentWorkspace } from '@/components/CommercialDocumentWorkspace';
 
-export default function Page() {
-  return <SrsResourceWorkspace route='/sales/orders' />;
+export default function SalesOrdersPage() {
+  return <CommercialDocumentWorkspace mode="sales_order" />;
 }

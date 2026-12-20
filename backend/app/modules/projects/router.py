@@ -38,7 +38,18 @@ class TimesheetCreate(BaseModel):
 async def list_projects(ctx: CurrentUserContext = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     enforce_permission(ctx, "projects.view")
     res = await db.execute(select(PrjProject).where(PrjProject.company_id == ctx.company_id))
-    return [{"id": str(p.id), "project_code": p.project_code, "name_en": p.name_en, "budget_base": str(p.budget_base), "status": p.status} for p in res.scalars().all()]
+    return [
+        {
+            "id": str(p.id),
+            "project_code": p.project_code,
+            "name_en": p.name_en,
+            "budget_base": str(p.budget_base),
+            "start_date": p.start_date.isoformat() if p.start_date else None,
+            "end_date": p.end_date.isoformat() if p.end_date else None,
+            "status": p.status,
+        }
+        for p in res.scalars().all()
+    ]
 
 
 @router.post("", status_code=201)

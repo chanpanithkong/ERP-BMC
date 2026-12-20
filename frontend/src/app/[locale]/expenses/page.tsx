@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Receipt } from 'lucide-react';
+import { Paperclip, Plus, Receipt } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Modal, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface BudgetRow {
@@ -38,6 +38,8 @@ export default function ExpensesPage() {
   const [accountId, setAccountId] = useState('');
   const [attClaimId, setAttClaimId] = useState('');
   const [attFileName, setAttFileName] = useState('receipt.pdf');
+  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const [attModalOpen, setAttModalOpen] = useState(false);
   const [err, setErr] = useState('');
 
   const { data: budgets } = useQuery({ queryKey: ['exp-budgets'], queryFn: () => apiFetch<BudgetRow[]>('/expenses/budgets') });
@@ -140,30 +142,93 @@ export default function ExpensesPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={Receipt} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={Receipt}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setAttModalOpen(true)} disabled={!claims?.length}>
+                <Paperclip className="size-4" />
+                Attach Receipt
+              </Button>
+              <Button onClick={() => setClaimModalOpen(true)}>
+                <Plus className="size-4" />
+                {t('submitClaim')}
+              </Button>
+            </div>
+          }
+        />
 
         {err && <Alert tone="danger">{err}</Alert>}
 
-        <Card className="p-4">
+        <Modal open={claimModalOpen} onClose={() => setClaimModalOpen(false)} title={t('submitClaim')} size="md">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              submitClaim.mutate();
+              submitClaim.mutate(undefined, { onSuccess: () => setClaimModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-4"
+            className="space-y-4"
           >
-            <NativeSelect value={accountId || expAccounts[0]?.id || ''} onChange={(e) => setAccountId(e.target.value)}>
-              {expAccounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} — {locale === 'km' && a.name_km ? a.name_km : a.name_en}
-                </option>
-              ))}
-            </NativeSelect>
-            <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder={t('category')} />
-            <Input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={tCommon('amount')} />
-            <Button type="submit">{t('submitClaim')}</Button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Expense GL Account</label>
+              <NativeSelect value={accountId || expAccounts[0]?.id || ''} onChange={(e) => setAccountId(e.target.value)}>
+                {expAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} — {locale === 'km' && a.name_km ? a.name_km : a.name_en}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{t('category')}</label>
+                <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder={t('category')} required />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{tCommon('amount')} (USD)</label>
+                <Input type="number" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={tCommon('amount')} required />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setClaimModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={submitClaim.isPending}>
+                {submitClaim.isPending ? 'Saving...' : t('submitClaim')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
+
+        <Modal open={attModalOpen} onClose={() => setAttModalOpen(false)} title="Attach Supporting Receipt" size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addAttachment.mutate(undefined, { onSuccess: () => setAttModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Expense Claim</label>
+              <NativeSelect value={attClaimId || claims?.[0]?.id || ''} onChange={(e) => setAttClaimId(e.target.value)}>
+                {(claims || []).map((c) => <option key={c.id} value={c.id}>{c.doc_no} — {c.category}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Receipt File Name</label>
+              <Input value={attFileName} onChange={(e) => setAttFileName(e.target.value)} placeholder="Receipt File Name" required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setAttModalOpen(false)}>
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!claims?.length || addAttachment.isPending}>
+                + Attach Receipt
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('claimsTitle')}</h2>
@@ -175,21 +240,13 @@ export default function ExpensesPage() {
         </div>
 
         <Card>
-          <CardHeader><CardTitle>Supporting Receipt Attachments ({attachments?.length || 0})</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                addAttachment.mutate();
-              }}
-              className="grid gap-2 sm:grid-cols-3"
-            >
-              <NativeSelect value={attClaimId || claims?.[0]?.id || ''} onChange={(e) => setAttClaimId(e.target.value)}>
-                {(claims || []).map((c) => <option key={c.id} value={c.id}>{c.doc_no} — {c.category}</option>)}
-              </NativeSelect>
-              <Input value={attFileName} onChange={(e) => setAttFileName(e.target.value)} placeholder="Receipt File Name" required />
-              <Button type="submit" size="sm" disabled={!claims?.length || addAttachment.isPending}>+ Attach Receipt</Button>
-            </form>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>Supporting Receipt Attachments ({attachments?.length || 0})</CardTitle>
+            <Button size="sm" variant="outline" disabled={!claims?.length} onClick={() => setAttModalOpen(true)}>
+              <Paperclip className="size-3.5" /> + Attach Receipt
+            </Button>
+          </CardHeader>
+          <CardContent>
             <div className="grid gap-2 sm:grid-cols-3 text-xs">
               {(attachments || []).slice(0, 9).map((a) => (
                 <div key={a.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">

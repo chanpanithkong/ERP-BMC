@@ -30,6 +30,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.approvals.router import router as approvals_router
 from app.modules.auth.router import iam_router, router as auth_router
 from app.modules.crm.router import router as crm_router
+from app.modules.customer_portal.router import router as customer_portal_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.docs_notify.router import router as docs_notify_router
 from app.modules.expenses.router import router as expenses_router
@@ -101,6 +102,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -217,6 +219,7 @@ for router in [
     master_router,
     crm_router,
     crm_ops_router,
+    customer_portal_router,
     sales_router,
     sales_ops_router,
     purchasing_router,

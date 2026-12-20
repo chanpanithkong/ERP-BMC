@@ -1,11 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckSquare, Inbox, X } from 'lucide-react';
+import { Check, CheckSquare, Inbox, Plus, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, Modal, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface PendingApproval {
@@ -28,6 +28,7 @@ export default function ApprovalsPage() {
   const [ruleStep, setRuleStep] = useState('1');
   const [ruleMinAmt, setRuleMinAmt] = useState('1000.0000');
   const [ruleRole, setRuleRole] = useState('FINANCE_MANAGER');
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
 
   const createRule = useMutation({
     mutationFn: () =>
@@ -113,26 +114,40 @@ export default function ApprovalsPage() {
           )}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="p-4 space-y-3 text-xs">
-            <h2 className="text-sm font-semibold khmer-safe">
-              {isKm ? `ច្បាប់អនុម័តតាមលំដាប់ (${rules?.length || 0})` : `Approval Matrix Rules (${rules?.length || 0})`}
-            </h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                createRule.mutate();
-              }}
-              className="grid gap-2 sm:grid-cols-5"
-            >
+        <Modal
+          open={ruleModalOpen}
+          onClose={() => setRuleModalOpen(false)}
+          title={isKm ? 'បន្ថែមច្បាប់អនុម័តតាមលំដាប់' : 'Add Approval Matrix Rule'}
+          size="md"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createRule.mutate(undefined, { onSuccess: () => setRuleModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Document Type</label>
               <NativeSelect value={ruleDocType} onChange={(e) => setRuleDocType(e.target.value)}>
                 <option value="PURCHASE_ORDER">PURCHASE_ORDER</option>
                 <option value="SALES_ORDER">SALES_ORDER</option>
                 <option value="EXPENSE_CLAIM">EXPENSE_CLAIM</option>
                 <option value="PAYROLL_RUN">PAYROLL_RUN</option>
               </NativeSelect>
-              <Input value={ruleStep} onChange={(e) => setRuleStep(e.target.value)} placeholder={isKm ? 'ជំហាន' : 'Step'} />
-              <Input value={ruleMinAmt} onChange={(e) => setRuleMinAmt(e.target.value)} placeholder={isKm ? 'អប្បបរមា ($)' : 'Min ($)'} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ជំហាន' : 'Step Order'}</label>
+                <Input value={ruleStep} onChange={(e) => setRuleStep(e.target.value)} placeholder={isKm ? 'ជំហាន' : 'Step'} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'អប្បបរមា ($)' : 'Min Amount ($)'}</label>
+                <Input value={ruleMinAmt} onChange={(e) => setRuleMinAmt(e.target.value)} placeholder={isKm ? 'អប្បបរមា ($)' : 'Min ($)'} />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Approver Role</label>
               <NativeSelect value={ruleRole} onChange={(e) => setRuleRole(e.target.value)}>
                 <option value="BRANCH_MANAGER">BRANCH_MANAGER</option>
                 <option value="FINANCE_MANAGER">FINANCE_MANAGER</option>
@@ -140,8 +155,24 @@ export default function ApprovalsPage() {
                 <option value="BUSINESS_OWNER">BUSINESS_OWNER</option>
                 <option value="APPROVER">APPROVER</option>
               </NativeSelect>
-              <Button type="submit" size="sm">{isKm ? '+ បន្ថែមច្បាប់' : '+ Add Rule'}</Button>
-            </form>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setRuleModalOpen(false)}>Cancel</Button>
+              <Button type="submit">{isKm ? '+ បន្ថែមច្បាប់' : '+ Add Rule'}</Button>
+            </div>
+          </form>
+        </Modal>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold khmer-safe">
+                {isKm ? `ច្បាប់អនុម័តតាមលំដាប់ (${rules?.length || 0})` : `Approval Matrix Rules (${rules?.length || 0})`}
+              </h2>
+              <Button size="sm" variant="outline" onClick={() => setRuleModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? '+ បន្ថែមច្បាប់' : '+ Add Rule'}
+              </Button>
+            </div>
             {rules?.length ? (
               rules.map((r) => (
                 <div key={r.id} className="flex justify-between rounded border px-2.5 py-1.5">

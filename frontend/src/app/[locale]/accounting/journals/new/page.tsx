@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { JournalsWorkspace } from '@/components/JournalsWorkspace';
 
-export default function NewPage() {
-  return <SrsResourceWorkspace route='/accounting/journals' initialCreateOpen />;
+export default function NewJournalPage() {
+  return <JournalsWorkspace initialCreateOpen />;
 }

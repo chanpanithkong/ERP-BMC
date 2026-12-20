@@ -108,6 +108,42 @@ async def crud_list(
     }
 
 
+def _get_child_line_spec(model_name: str):
+    """Map parent document ORM classes to their (LineModel, fk_column_name) pair."""
+    from app.modules.accounting.models import AccJournalLine
+    from app.modules.manufacturing.models import MfgBomLine
+    from app.modules.purchasing.models import (
+        PurBillLine,
+        PurGrnLine,
+        PurOrderLine,
+        PurReturnLine,
+        PurRfqLine,
+    )
+    from app.modules.sales.models import (
+        SalesDeliveryLine,
+        SalesInvoiceLine,
+        SalesOrderLine,
+        SalesQuotationLine,
+        SalesReturnLine,
+    )
+
+    specs = {
+        "SalesQuotation": (SalesQuotationLine, "quotation_id"),
+        "SalesOrder": (SalesOrderLine, "sales_order_id"),
+        "SalesDelivery": (SalesDeliveryLine, "delivery_id"),
+        "SalesInvoice": (SalesInvoiceLine, "invoice_id"),
+        "SalesReturn": (SalesReturnLine, "sales_return_id"),
+        "PurOrder": (PurOrderLine, "purchase_order_id"),
+        "PurGoodsReceipt": (PurGrnLine, "grn_id"),
+        "PurSupplierBill": (PurBillLine, "bill_id"),
+        "PurReturn": (PurReturnLine, "purchase_return_id"),
+        "PurRfq": (PurRfqLine, "rfq_id"),
+        "AccJournalEntry": (AccJournalLine, "journal_entry_id"),
+        "MfgBom": (MfgBomLine, "bom_id"),
+    }
+    return specs.get(model_name)
+
+
 async def crud_get(
     db: AsyncSession,
     model: Any,
@@ -127,7 +163,16 @@ async def crud_get(
     if not obj:
         raise not_found(model.__name__, record_id)
     field_list = [f.strip() for f in fields.split(",") if f.strip()] if fields else None
-    return serialize_model(obj, field_list)
+    result = serialize_model(obj, field_list)
+    if not field_list or "lines" in field_list:
+        line_spec = _get_child_line_spec(model.__name__)
+        if line_spec:
+            line_model, fk_col = line_spec
+            line_rows = (
+                await db.execute(select(line_model).where(getattr(line_model, fk_col) == obj.id))
+            ).scalars().all()
+            result["lines"] = [serialize_model(ln) for ln in line_rows]
+    return result
 
 
 async def crud_create(

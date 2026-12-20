@@ -74,7 +74,7 @@ interface ExchangeRateRow {
   exchange_rate?: string | number;
 }
 
-const CONTROL = 'h-9 rounded-full border border-border bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.04)]';
+const CONTROL = 'h-10 rounded-full border border-border bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.04)]';
 
 const ACCENTS: Record<AccentName, string> = {
   emerald: 'oklch(0.47 0.095 168)',
@@ -90,7 +90,7 @@ const DOC_PREFIX_ROUTES: Array<{ prefix: string; href: string; label: string; la
   { prefix: 'SO-', href: '/sales/orders', label: 'Sales Orders', labelKm: 'ការបញ្ជាលក់' },
   { prefix: 'PO-', href: '/purchasing/orders', label: 'Purchase Orders', labelKm: 'ការបញ្ជាទិញ' },
   { prefix: 'PR-', href: '/purchasing/requests', label: 'Purchase Requisitions', labelKm: 'សំណើបញ្ជាទិញ' },
-  { prefix: 'GRN-', href: '/inventory/receipts', label: 'Goods Receipts', labelKm: 'ការទទួលទំនិញ' },
+  { prefix: 'GRN-', href: '/purchasing/receipts', label: 'Goods Receipts', labelKm: 'ការទទួលទំនិញ' },
   { prefix: 'JE-', href: '/accounting/journals', label: 'Journal Entries', labelKm: 'ទិនានុប្បវត្តិគណនេយ្យ' },
   { prefix: 'EMP-', href: '/hr/employees', label: 'HR Employees', labelKm: 'បុគ្គលិក' },
   { prefix: 'LEAD-', href: '/crm/leads', label: 'CRM Leads', labelKm: 'អតិថិជនសក្តានុពល' },
@@ -331,6 +331,8 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
         label: t('shell.sections.finance'),
         items: [
           { href: '/accounting', label: t('nav.accounting'), icon: Calculator, perms: ['accounting', 'gl'] },
+          { href: '/accounting/accounts', label: locale === 'km' ? 'តារាងគណនី (COA)' : 'Chart of Accounts', icon: BookOpen, perms: ['accounting', 'gl'] },
+          { href: '/accounting/opening', label: locale === 'km' ? 'សមតុល្យដើមគ្រា' : 'Opening Balances', icon: Coins, perms: ['accounting', 'gl'] },
           { href: '/receivables', label: t('nav.receivables'), icon: ArrowDownUp, perms: ['receivables', 'ar'] },
           { href: '/payables', label: t('nav.payables'), icon: CreditCard, perms: ['payables', 'ap'] },
           { href: '/cash', label: t('nav.cash'), icon: Landmark, perms: ['cash', 'banking', 'csh'] },
@@ -346,7 +348,12 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
           { href: '/reports', label: t('nav.reports'), icon: FileBarChart2, perms: ['reports', 'rpt'] },
           { href: '/enterprise', label: t('nav.enterpriseOpt'), icon: Cpu, perms: ['mfg', 'manufacturing', 'projects', 'prj'] },
           { href: '/org', label: t('nav.org'), icon: Building2, perms: ['org'] },
+          { href: '/org/fiscal-calendar', label: locale === 'km' ? 'ប្រតិទិនសារពើពន្ធ' : 'Fiscal Calendar', icon: CalendarDays, perms: ['org', 'accounting', 'gl'] },
+          { href: '/approvals/setup', label: locale === 'km' ? 'ក្បួនអនុម័ត (Workflow)' : 'Approval Rules', icon: CheckCheck, perms: ['approvals', 'workflow', 'wf'] },
+          { href: '/admin/users', label: locale === 'km' ? 'អ្នកប្រើប្រាស់ (Users)' : 'Users & Access', icon: Users, perms: ['iam', 'auth'] },
+          { href: '/admin/user-roles', label: locale === 'km' ? 'ការផ្គូផ្គងតួនាទី' : 'User Roles', icon: ShieldCheck, perms: ['iam', 'auth'] },
           { href: '/admin/roles', label: locale === 'km' ? 'តារាងសិទ្ធិ RBAC' : 'RBAC Matrix', icon: ShieldCheck, perms: ['iam', 'auth'] },
+          { href: '/admin/audit-log', label: locale === 'km' ? 'កំណត់ត្រាសវនកម្ម' : 'Audit Log', icon: FileBarChart2, perms: ['system', 'adm', 'iam'] },
           { href: '/admin', label: t('nav.admin'), icon: Settings, perms: ['system', 'adm', 'iam'] },
           { href: '/account/security', label: t('nav.security'), icon: Lock, perms: ['auth'], always: true },
           { href: '/platform/tenants', label: t('nav.platform'), icon: Globe, perms: ['platform', 'system'] },
@@ -646,7 +653,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => toggleSection(group.key)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase hover:text-foreground"
+                    className="flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase hover:text-foreground khmer-safe"
                   >
                     <span>{group.label}</span>
                     <ChevronRight className={cn('size-3 transition-transform', open && 'rotate-90')} />
@@ -670,7 +677,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                           aria-current={active ? 'page' : undefined}
                           aria-label={isMini ? item.label : undefined}
                           className={cn(
-                            'group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                            'group relative flex h-10 items-center gap-3 rounded-lg px-3 text-[0.9rem] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground khmer-safe',
                             active &&
                               'bg-card font-medium text-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.06)] ring-1 ring-sidebar-border hover:bg-card',
                             isMini && 'justify-center px-0'
@@ -678,7 +685,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                         >
                           <Icon
                             className={cn(
-                              'size-[17px] shrink-0 text-muted-foreground group-hover:text-sidebar-accent-foreground',
+                              'size-[18px] shrink-0 text-muted-foreground group-hover:text-sidebar-accent-foreground',
                               active && 'text-primary'
                             )}
                           />
@@ -771,8 +778,8 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
 
       {/* Framed Surface Shell */}
       <div className="flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
-        <div className="flex min-h-screen flex-1 flex-col overflow-hidden bg-background shadow-[0_1px_3px_0_rgb(0_0_0/0.05)] lg:min-h-[calc(100vh-1rem)] lg:rounded-xl lg:border">
-          <header className="no-print sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur lg:px-4">
+        <div className="flex min-h-screen flex-1 flex-col overflow-hidden bg-background shadow-[0_1px_3px_0_rgb(0_0_0/0.05)] lg:min-h-[calc(100vh-1rem)] lg:rounded-xl lg:border lg:border-border">
+          <header className="no-print sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 lg:px-5">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -836,7 +843,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                     onClick={() => setQuickOpen((v) => !v)}
                     aria-expanded={quickOpen}
                     aria-haspopup="menu"
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-92"
+                    className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.08)] transition-all hover:bg-primary/90 active:scale-[0.98]"
                   >
                     <Plus className="size-3.5" />
                     <span className="hidden md:inline">{locale === 'km' ? 'បង្កើតរហ័ស' : 'Quick Create'}</span>
@@ -847,11 +854,12 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                 {quickOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+                    className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
                   >
-                    <div className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <div className="border-b border-border bg-muted/40 px-3.5 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase khmer-safe">
                       {locale === 'km' ? 'បង្កើតប្រតិបត្តិការថ្មី' : 'Quick Create Actions'}
                     </div>
+                    <div className="p-1.5">
                     {quickCreateLinks.map((item) => {
                       const QIcon = item.icon;
                       return (
@@ -865,12 +873,13 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                             <QIcon className="size-3.5" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-foreground">{item.label}</span>
+                            <span className="block truncate font-medium text-foreground khmer-safe">{item.label}</span>
                             <span className="block font-mono text-[10px] text-muted-foreground">{item.sub}</span>
                           </span>
                         </Link>
                       );
                     })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -879,8 +888,8 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
               {/* Active USD/KHR Exchange Rate Pill */}
               <Tooltip content="Active NBC / GDT Dual-Currency Exchange Rate (USD → KHR)" side="bottom">
                 <Link
-                  href="/mdm/exchange-rates"
-                  className="hidden h-9 items-center gap-1.5 rounded-full border border-success/25 bg-success-soft/70 px-3 text-xs font-semibold text-success tabular transition-colors hover:bg-success-soft 2xl:inline-flex"
+                  href="/master/currencies"
+                  className="hidden h-10 items-center gap-1.5 rounded-full border border-success/25 bg-success-soft/70 px-3.5 text-xs font-semibold text-success tabular transition-colors hover:bg-success-soft 2xl:inline-flex"
                 >
                   <Coins className="size-3.5" />
                   <span>$1 = ៛{khrRate.toLocaleString()}</span>
@@ -1003,7 +1012,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                     aria-pressed={locale === l}
                     onClick={() => router.replace(pathname, { locale: l })}
                     className={cn(
-                      'h-7 cursor-pointer rounded-full px-2.5 text-xs font-semibold transition-colors',
+                      'h-8 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors',
                       locale === l
                         ? 'bg-primary text-primary-foreground shadow-sm'
                         : 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -1024,7 +1033,7 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                     aria-expanded={notifOpen}
                     className={cn(
                       CONTROL,
-                      'relative grid size-9 shrink-0 cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
+                      'relative grid size-10 shrink-0 cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
                     )}
                   >
                     <Bell className="size-4" />
@@ -1156,11 +1165,11 @@ function ErpShellFrame({ children }: { children: React.ReactNode }) {
                       'flex shrink-0 cursor-pointer items-center gap-2 pl-1 transition-colors hover:bg-accent/60 xl:pr-3'
                     )}
                   >
-                    <span className="relative grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-primary/70 text-xs font-semibold text-primary-foreground">
+                    <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-primary/70 text-xs font-semibold text-primary-foreground">
                       {initials}
                       <span
                         aria-hidden
-                        className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-success ring-2 ring-card"
+                        className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-card"
                       />
                     </span>
                     <span className="hidden max-w-36 min-w-0 text-left leading-tight xl:block">

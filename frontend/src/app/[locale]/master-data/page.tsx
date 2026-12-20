@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, PageHeader } from '@/components/ui/primitives';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Modal, NativeSelect, PageHeader } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface ProductRow {
@@ -63,6 +63,10 @@ export default function MasterDataPage() {
   const [plTier, setPlTier] = useState('VIP');
   const [fromUomId, setFromUomId] = useState('');
   const [toUomId, setToUomId] = useState('');
+  const [skuModalOpen, setSkuModalOpen] = useState(false);
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
+  const [plModalOpen, setPlModalOpen] = useState(false);
+  const [uomModalOpen, setUomModalOpen] = useState(false);
   const [uomFactor, setUomFactor] = useState('12.000000');
 
   const { data } = useQuery({
@@ -142,46 +146,159 @@ export default function MasterDataPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={BookOpen} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={BookOpen}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <Button onClick={() => setSkuModalOpen(true)}>
+              <Plus className="size-4" />
+              {t('addSku')}
+            </Button>
+          }
+        />
 
-        <Card className="p-4">
+        <Modal open={skuModalOpen} onClose={() => setSkuModalOpen(false)} title={t('addSku')} size="lg">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createProd.mutate();
+              createProd.mutate(undefined, { onSuccess: () => setSkuModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-6"
+            className="grid gap-4 sm:grid-cols-2"
           >
-            <Input value={sku} onChange={(e) => setSku(e.target.value)} placeholder={t('skuPlaceholder')} required />
-            <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder={t('nameEnPlaceholder')} required />
-            <Input value={nameKm} onChange={(e) => setNameKm(e.target.value)} placeholder={t('nameKmPlaceholder')} />
-            <Input value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t('pricePlaceholder')} />
-            <NativeSelect value={costing} onChange={(e) => setCosting(e.target.value)}>
-              <option value="WAC">WAC</option>
-              <option value="FIFO">FIFO</option>
-              <option value="LIFO">LIFO</option>
-            </NativeSelect>
-            <Button type="submit">{t('addSku')}</Button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('skuPlaceholder')} *</label>
+              <Input value={sku} onChange={(e) => setSku(e.target.value)} placeholder={t('skuPlaceholder')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">FIFO / LIFO / WAC</label>
+              <NativeSelect value={costing} onChange={(e) => setCosting(e.target.value)}>
+                <option value="WAC">WAC</option>
+                <option value="FIFO">FIFO</option>
+                <option value="LIFO">LIFO</option>
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('nameEnPlaceholder')} *</label>
+              <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder={t('nameEnPlaceholder')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('nameKmPlaceholder')}</label>
+              <Input value={nameKm} onChange={(e) => setNameKm(e.target.value)} placeholder={t('nameKmPlaceholder')} />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-medium text-muted-foreground">{t('pricePlaceholder')} (USD)</label>
+              <Input type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t('pricePlaceholder')} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setSkuModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createProd.isPending}>{t('addSku')}</Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
+
+        <Modal open={brandModalOpen} onClose={() => setBrandModalOpen(false)} title={isKm ? 'បន្ថែមម៉ាកយីហោ' : 'Add Brand / Manufacturer'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createBrand.mutate(undefined, { onSuccess: () => setBrandModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'កូដម៉ាក' : 'Brand Code'} *</label>
+              <Input value={brandCode} onChange={(e) => setBrandCode(e.target.value)} placeholder="HP" required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះម៉ាកយីហោ' : 'Brand Name'} *</label>
+              <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Hewlett-Packard" required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setBrandModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit">{isKm ? '+ បន្ថែមម៉ាក' : 'Add Brand'}</Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal open={plModalOpen} onClose={() => setPlModalOpen(false)} title={isKm ? 'បន្ថែមបញ្ជីតម្លៃអតិថិជន' : 'Add Customer Price List'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createPriceList.mutate(undefined, { onSuccess: () => setPlModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះបញ្ជីតម្លៃ' : 'Price List Name'} *</label>
+              <Input value={plName} onChange={(e) => setPlName(e.target.value)} placeholder="VIP 2026 Tier" required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'កម្រិតអតិថិជន' : 'Customer Tier'}</label>
+              <NativeSelect value={plTier} onChange={(e) => setPlTier(e.target.value)}>
+                <option value="STANDARD">STANDARD</option>
+                <option value="VIP">VIP</option>
+                <option value="WHOLESALE">WHOLESALE</option>
+              </NativeSelect>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setPlModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit">{isKm ? '+ បន្ថែមបញ្ជីតម្លៃ' : 'Add Price List'}</Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal open={uomModalOpen} onClose={() => setUomModalOpen(false)} title={isKm ? 'បន្ថែមការបម្លែង UoM' : 'Add UoM Conversion'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createUomConv.mutate(undefined, { onSuccess: () => setUomModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ពីឯកតា' : 'From UoM'}</label>
+                <NativeSelect value={fromUomId || uoms?.[0]?.id || ''} onChange={(e) => setFromUomId(e.target.value)}>
+                  {(uoms || []).map((u) => <option key={u.id} value={u.id}>{u.code} ({u.name_en})</option>)}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ទៅឯកតា' : 'To UoM'}</label>
+                <NativeSelect value={toUomId || uoms?.[1]?.id || uoms?.[0]?.id || ''} onChange={(e) => setToUomId(e.target.value)}>
+                  {(uoms || []).map((u) => <option key={u.id} value={u.id}>{u.code} ({u.name_en})</option>)}
+                </NativeSelect>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'មេគុណ' : 'Conversion Factor'} *</label>
+              <Input type="number" step="any" value={uomFactor} onChange={(e) => setUomFactor(e.target.value)} placeholder="12" required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setUomModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!uoms?.length}>{isKm ? '+ បន្ថែមការបម្លែង' : 'Add Conversion'}</Button>
+            </div>
+          </form>
+        </Modal>
 
         <DataTable columns={columns} data={data?.items || []} searchPlaceholder={t('searchPlaceholder')} />
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ម៉ាកយីហោ និងក្រុមហ៊ុនផលិត' : 'Brands & Manufacturers'}</CardTitle></CardHeader>
+            <CardHeader className="flex-row items-center justify-between space-y-0">
+              <CardTitle className="khmer-safe">{isKm ? 'ម៉ាកយីហោ និងក្រុមហ៊ុនផលិត' : 'Brands & Manufacturers'}</CardTitle>
+              <Button size="sm" variant="outline" onClick={() => setBrandModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? 'បន្ថែមម៉ាក' : 'Add Brand'}
+              </Button>
+            </CardHeader>
             <CardContent className="space-y-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createBrand.mutate();
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <Input value={brandCode} onChange={(e) => setBrandCode(e.target.value)} placeholder={isKm ? 'កូដ (ឧ. HP)' : 'Code (e.g. HP)'} required className="w-32" />
-                <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder={isKm ? 'ឈ្មោះម៉ាកយីហោ' : 'Brand Name'} required className="flex-1" />
-                <Button type="submit" size="sm">{isKm ? '+ បន្ថែមម៉ាក' : 'Add Brand'}</Button>
-              </form>
               <div className="space-y-1.5 text-xs">
                 {(brands || []).map((b) => (
                   <div key={b.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
@@ -194,23 +311,13 @@ export default function MasterDataPage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle className="khmer-safe">{isKm ? 'បញ្ជីតម្លៃអតិថិជន' : 'Customer Price Lists'}</CardTitle></CardHeader>
+            <CardHeader className="flex-row items-center justify-between space-y-0">
+              <CardTitle className="khmer-safe">{isKm ? 'បញ្ជីតម្លៃអតិថិជន' : 'Customer Price Lists'}</CardTitle>
+              <Button size="sm" variant="outline" onClick={() => setPlModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? 'បន្ថែមបញ្ជីតម្លៃ' : 'Add Price List'}
+              </Button>
+            </CardHeader>
             <CardContent className="space-y-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createPriceList.mutate();
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <Input value={plName} onChange={(e) => setPlName(e.target.value)} placeholder={isKm ? 'ឈ្មោះបញ្ជីតម្លៃ' : 'Price List Name'} required className="flex-1" />
-                <NativeSelect value={plTier} onChange={(e) => setPlTier(e.target.value)} className="w-32">
-                  <option value="STANDARD">STANDARD</option>
-                  <option value="VIP">VIP</option>
-                  <option value="WHOLESALE">WHOLESALE</option>
-                </NativeSelect>
-                <Button type="submit" size="sm">{isKm ? '+ បន្ថែមបញ្ជីតម្លៃ' : 'Add Price List'}</Button>
-              </form>
               <div className="space-y-1.5 text-xs">
                 {(priceLists || []).map((p) => (
                   <div key={p.id} className="flex items-center justify-between rounded border px-2.5 py-1.5">
@@ -227,24 +334,13 @@ export default function MasterDataPage() {
         </div>
 
         <Card>
-          <CardHeader><CardTitle className="khmer-safe">{isKm ? 'ការបម្លែងឯកតាវាស់វែង (UoM)' : 'Unit of Measure (UoM) Conversions'}</CardTitle></CardHeader>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle className="khmer-safe">{isKm ? 'ការបម្លែងឯកតាវាស់វែង (UoM)' : 'Unit of Measure (UoM) Conversions'}</CardTitle>
+            <Button size="sm" variant="outline" disabled={!uoms?.length} onClick={() => setUomModalOpen(true)}>
+              <Plus className="size-3.5" /> {isKm ? 'បន្ថែមការបម្លែង' : 'Add Conversion'}
+            </Button>
+          </CardHeader>
           <CardContent className="space-y-3">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                createUomConv.mutate();
-              }}
-              className="grid gap-2 sm:grid-cols-4"
-            >
-              <NativeSelect value={fromUomId || uoms?.[0]?.id || ''} onChange={(e) => setFromUomId(e.target.value)}>
-                {(uoms || []).map((u) => <option key={u.id} value={u.id}>{isKm ? 'ពី៖' : 'From:'} {u.code} ({u.name_en})</option>)}
-              </NativeSelect>
-              <NativeSelect value={toUomId || uoms?.[1]?.id || uoms?.[0]?.id || ''} onChange={(e) => setToUomId(e.target.value)}>
-                {(uoms || []).map((u) => <option key={u.id} value={u.id}>{isKm ? 'ទៅ៖' : 'To:'} {u.code} ({u.name_en})</option>)}
-              </NativeSelect>
-              <Input value={uomFactor} onChange={(e) => setUomFactor(e.target.value)} placeholder={isKm ? 'មេគុណ (ឧ. 12)' : 'Factor (e.g. 12)'} required />
-              <Button type="submit" size="sm" disabled={!uoms?.length}>{isKm ? '+ បន្ថែមការបម្លែង' : 'Add Conversion'}</Button>
-            </form>
             <div className="grid gap-2 sm:grid-cols-3 text-xs">
               {(uomConvs || []).map((c) => {
                 const fromCode = uoms?.find((u) => u.id === c.from_uom_id)?.code || c.from_uom_id.slice(0, 6);

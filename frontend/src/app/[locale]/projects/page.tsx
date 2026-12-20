@@ -2,14 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { CalendarRange, FolderKanban, Kanban, List } from 'lucide-react';
+import { CalendarRange, FolderKanban, Kanban, List, Plus } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { GanttProjectRow, GanttTaskRow, GanttTimeline } from '@/components/GanttTimeline';
 import { KanbanBoard, KanbanColumn } from '@/components/KanbanBoard';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Button, Card, Input, Modal, NativeSelect, PageHeader, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { Link } from '@/i18n/routing';
 import { apiFetch } from '@/lib/api';
 
@@ -33,18 +33,22 @@ export default function ProjectsPage() {
   const [taskProjId, setTaskProjId] = useState('');
   const [taskHours, setTaskHours] = useState('16');
   const [taskDue, setTaskDue] = useState('2026-12-20');
+  const [projModalOpen, setProjModalOpen] = useState(false);
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
 
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
-  const { data: projects } = useQuery({
+  const { data: projectsRaw } = useQuery({
     queryKey: ['prj-projects'],
-    queryFn: () => apiFetch<GanttProjectRow[]>('/projects'),
+    queryFn: () => apiFetch<GanttProjectRow[] | { items: GanttProjectRow[] }>('/projects'),
   });
-  const { data: tasks } = useQuery({
+  const { data: tasksRaw } = useQuery({
     queryKey: ['prj-tasks'],
-    queryFn: () => apiFetch<GanttTaskRow[]>('/projects/tasks'),
+    queryFn: () => apiFetch<GanttTaskRow[] | { items: GanttTaskRow[] }>('/projects/tasks'),
   });
+  const projects = Array.isArray(projectsRaw) ? projectsRaw : projectsRaw?.items || [];
+  const tasks = Array.isArray(tasksRaw) ? tasksRaw : tasksRaw?.items || [];
 
   const createProject = useMutation({
     mutationFn: () =>
@@ -117,7 +121,7 @@ export default function ProjectsPage() {
     },
   ];
 
-  const projNameMap = new Map((projects || []).map((p) => [p.id, `${p.project_code} — ${p.name_en}`]));
+  const projNameMap = new Map(projects.map((p) => [p.id, `${p.project_code} — ${p.name_en}`]));
 
   return (
     <ErpShell>
@@ -137,6 +141,12 @@ export default function ProjectsPage() {
               <Button size="sm" variant={view === 'list' ? 'default' : 'outline'} onClick={() => setView('list')}>
                 <List className="size-3.5" /> {isKm ? 'បញ្ជីគម្រោង' : 'Projects List'}
               </Button>
+              <Button size="sm" variant="outline" onClick={() => setTaskModalOpen(true)} disabled={!projects.length}>
+                <Plus className="size-3.5" /> {isKm ? 'បន្ថែមភារកិច្ច' : 'Add Task'}
+              </Button>
+              <Button size="sm" onClick={() => setProjModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? 'គម្រោងថ្មី' : 'New Project'}
+              </Button>
             </div>
           }
         />
@@ -144,52 +154,92 @@ export default function ProjectsPage() {
         {msg && <Alert tone="success">{msg}</Alert>}
         {err && <Alert tone="danger">{err}</Alert>}
 
-        <div className="grid gap-4 sm:grid-cols-4">
-          <StatCard label={isKm ? 'គម្រោងសរុប' : 'Total Projects'} value={projects?.length || 0} />
-          <StatCard label={isKm ? 'ភារកិច្ចសរុប' : 'Total Tasks'} value={tasks?.length || 0} tone="info" />
-          <StatCard label={isKm ? 'កំពុងអនុវត្ត' : 'Tasks In Progress'} value={(tasks || []).filter((t) => t.status === 'in_progress').length} tone="gold" />
-          <StatCard label={isKm ? 'ភារកិច្ចរួចរាល់' : 'Tasks Done'} value={(tasks || []).filter((t) => t.status === 'done').length} tone="success" />
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="p-3.5 space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {isKm ? '+ បន្ថែមគម្រោងថ្មី' : '+ Quick Create Project'}
-            </h3>
-            <div className="grid gap-2 sm:grid-cols-4">
-              <Input value={projCode} onChange={(e) => setProjCode(e.target.value)} placeholder={isKm ? 'កូដ (PRJ-09)' : 'Code (PRJ-09)'} />
-              <Input value={projName} onChange={(e) => setProjName(e.target.value)} placeholder={isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} />
-              <Input value={projBudget} onChange={(e) => setProjBudget(e.target.value)} placeholder={isKm ? 'ថវិកា ($)' : 'Budget ($)'} />
-              <Button size="sm" disabled={!projCode || !projName || createProject.isPending} onClick={() => createProject.mutate()}>
-                {isKm ? '+ បង្កើត' : '+ Create'}
+        <Modal open={projModalOpen} onClose={() => setProjModalOpen(false)} title={isKm ? 'បន្ថែមគម្រោងថ្មី' : 'Create New Project'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createProject.mutate(undefined, { onSuccess: () => setProjModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'កូដគម្រោង' : 'Project Code'} *</label>
+                <Input value={projCode} onChange={(e) => setProjCode(e.target.value)} placeholder="PRJ-09" required />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ថវិកា ($)' : 'Budget ($)'}</label>
+                <Input type="number" step="any" value={projBudget} onChange={(e) => setProjBudget(e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} *</label>
+              <Input value={projName} onChange={(e) => setProjName(e.target.value)} placeholder={isKm ? 'ឈ្មោះគម្រោង' : 'Project Name'} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setProjModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!projCode || !projName || createProject.isPending}>
+                {isKm ? '+ បង្កើតគម្រោង' : '+ Create Project'}
               </Button>
             </div>
-          </Card>
+          </form>
+        </Modal>
 
-          <Card className="p-3.5 space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {isKm ? '+ បន្ថែមភារកិច្ចគម្រោង' : '+ Quick Add Task'}
-            </h3>
-            <div className="grid gap-2 sm:grid-cols-4">
+        <Modal open={taskModalOpen} onClose={() => setTaskModalOpen(false)} title={isKm ? 'បន្ថែមភារកិច្ចគម្រោង' : 'Add Project Task'} size="md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createTask.mutate(undefined, { onSuccess: () => setTaskModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'គម្រោង' : 'Project'}</label>
               <NativeSelect value={taskProjId || projects?.[0]?.id || ''} onChange={(e) => setTaskProjId(e.target.value)}>
                 {(projects || []).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.project_code}
+                    {p.project_code} — {p.name_en}
                   </option>
                 ))}
               </NativeSelect>
-              <Input value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder={isKm ? 'ឈ្មោះភារកិច្ច' : 'Task Title'} />
-              <Input type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
-              <Button size="sm" disabled={!taskName || !(taskProjId || projects?.[0]?.id) || createTask.isPending} onClick={() => createTask.mutate()}>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ឈ្មោះភារកិច្ច' : 'Task Title'} *</label>
+              <Input value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder={isKm ? 'ឈ្មោះភារកិច្ច' : 'Task Title'} required />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ថ្ងៃផុតកំណត់' : 'Due Date'}</label>
+                <Input type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'ម៉ោងប៉ាន់ស្មាន' : 'Planned Hours'}</label>
+                <Input type="number" step="any" value={taskHours} onChange={(e) => setTaskHours(e.target.value)} />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setTaskModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!taskName || !(taskProjId || projects?.[0]?.id) || createTask.isPending}>
                 {isKm ? '+ បន្ថែមភារកិច្ច' : '+ Add Task'}
               </Button>
             </div>
-          </Card>
+          </form>
+        </Modal>
+
+        <div className="grid gap-4 sm:grid-cols-4">
+          <StatCard label={isKm ? 'គម្រោងសរុប' : 'Total Projects'} value={projects.length} />
+          <StatCard label={isKm ? 'ភារកិច្ចសរុប' : 'Total Tasks'} value={tasks.length} tone="info" />
+          <StatCard label={isKm ? 'កំពុងអនុវត្ត' : 'Tasks In Progress'} value={tasks.filter((t) => t.status === 'in_progress').length} tone="gold" />
+          <StatCard label={isKm ? 'ភារកិច្ចរួចរាល់' : 'Tasks Done'} value={tasks.filter((t) => t.status === 'done').length} tone="success" />
         </div>
 
         {view === 'gantt' && (
           <Card className="p-4">
-            <GanttTimeline projects={projects || []} tasks={tasks || []} isKm={isKm} />
+            <GanttTimeline projects={projects} tasks={tasks} isKm={isKm} />
           </Card>
         )}
 
@@ -197,7 +247,7 @@ export default function ProjectsPage() {
           <KanbanBoard
             columns={TASK_COLS}
             isKm={isKm}
-            items={(tasks || []).map((t) => ({
+            items={tasks.map((t) => ({
               id: t.id,
               title: t.name,
               subtitle: projNameMap.get(t.project_id) || 'Project Task',
@@ -209,7 +259,7 @@ export default function ProjectsPage() {
           />
         )}
 
-        {view === 'list' && <DataTable columns={projCols} data={projects || []} />}
+        {view === 'list' && <DataTable columns={projCols} data={projects} />}
       </div>
     </ErpShell>
   );

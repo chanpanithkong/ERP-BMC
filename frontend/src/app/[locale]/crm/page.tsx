@@ -2,13 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Kanban, List, Users } from 'lucide-react';
+import { Kanban, List, Plus, UserPlus, Users } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
 import { KanbanBoard, KanbanColumn } from '@/components/KanbanBoard';
-import { Alert, Button, Card, Input, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Button, Card, Input, Modal, NativeSelect, PageHeader, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface CustomerRow {
@@ -43,6 +43,8 @@ export default function CrmPage() {
   const [oppCustId, setOppCustId] = useState('');
   const [oppRev, setOppRev] = useState('1500.0000');
   const [oppView, setOppView] = useState<'kanban' | 'table'>('kanban');
+  const [custModalOpen, setCustModalOpen] = useState(false);
+  const [oppModalOpen, setOppModalOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -147,24 +149,102 @@ export default function CrmPage() {
   return (
     <ErpShell>
       <div className="space-y-6">
-        <PageHeader icon={Users} title={t('title')} description={t('desc')} />
+        <PageHeader
+          icon={Users}
+          title={t('title')}
+          description={t('desc')}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setOppModalOpen(true)}>
+                <Plus className="size-4" />
+                {isKm ? 'បន្ថែមឱកាសលក់' : 'Add Opportunity'}
+              </Button>
+              <Button onClick={() => setCustModalOpen(true)}>
+                <UserPlus className="size-4" />
+                {t('createCustomer')}
+              </Button>
+            </div>
+          }
+        />
         {err && <Alert tone="danger">{err}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
 
-        <Card className="p-4">
+        <Modal open={custModalOpen} onClose={() => setCustModalOpen(false)} title={t('createCustomer')} size="md">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createCust.mutate();
+              createCust.mutate(undefined, { onSuccess: () => setCustModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-4"
+            className="space-y-4"
           >
-            <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder={t('namePlaceholder')} required />
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t('phonePlaceholder')} />
-            <Input value={limit} onChange={(e) => setLimit(e.target.value)} placeholder={t('creditLimitPlaceholder')} />
-            <Button type="submit">{t('createCustomer')}</Button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('namePlaceholder')} *</label>
+              <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder={t('namePlaceholder')} required />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{t('phonePlaceholder')}</label>
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t('phonePlaceholder')} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{t('creditLimitPlaceholder')}</label>
+                <Input value={limit} onChange={(e) => setLimit(e.target.value)} placeholder={t('creditLimitPlaceholder')} />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setCustModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={createCust.isPending}>
+                {createCust.isPending ? 'Saving...' : t('createCustomer')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
+
+        <Modal
+          open={oppModalOpen}
+          onClose={() => setOppModalOpen(false)}
+          title={isKm ? 'បន្ថែមឱកាសលក់ថ្មី (M05)' : 'Add Sales Pipeline Opportunity'}
+          size="md"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createOpp.mutate(undefined, { onSuccess: () => setOppModalOpen(false) });
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {isKm ? 'ចំណងជើងឱកាសលក់' : 'Opportunity Title'} *
+              </label>
+              <Input value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} placeholder={isKm ? 'ចំណងជើងឱកាសលក់' : 'Opportunity Title'} required />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{isKm ? 'អតិថិជន' : 'Customer'}</label>
+                <NativeSelect value={oppCustId || data?.items?.[0]?.id || ''} onChange={(e) => setOppCustId(e.target.value)}>
+                  {data?.items?.map((c) => <option key={c.id} value={c.id}>{isKm && c.name_km ? c.name_km : c.name_en}</option>)}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {isKm ? 'តម្លៃរំពឹងទុក ($)' : 'Expected Value ($)'}
+                </label>
+                <Input value={oppRev} onChange={(e) => setOppRev(e.target.value)} placeholder={isKm ? 'តម្លៃរំពឹងទុក ($)' : 'Expected Value ($)'} />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+              <Button type="button" variant="outline" onClick={() => setOppModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!oppTitle || createOpp.isPending}>
+                {isKm ? '+ បន្ថែមឱកាសលក់' : '+ Add Opportunity'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         <DataTable columns={columns} data={data?.items || []} />
 
@@ -180,17 +260,10 @@ export default function CrmPage() {
               <Button size="xs" variant={oppView === 'table' ? 'default' : 'outline'} onClick={() => setOppView('table')}>
                 <List className="size-3.5" /> {isKm ? 'តារាង' : 'Table'}
               </Button>
+              <Button size="xs" onClick={() => setOppModalOpen(true)}>
+                <Plus className="size-3.5" /> {isKm ? 'ឱកាសថ្មី' : 'New Deal'}
+              </Button>
             </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-4">
-            <Input value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} placeholder={isKm ? 'ចំណងជើងឱកាសលក់' : 'Opportunity Title'} />
-            <NativeSelect value={oppCustId || data?.items?.[0]?.id || ''} onChange={(e) => setOppCustId(e.target.value)}>
-              {data?.items?.map((c) => <option key={c.id} value={c.id}>{isKm && c.name_km ? c.name_km : c.name_en}</option>)}
-            </NativeSelect>
-            <Input value={oppRev} onChange={(e) => setOppRev(e.target.value)} placeholder={isKm ? 'តម្លៃរំពឹងទុក ($)' : 'Expected Value ($)'} />
-            <Button onClick={() => createOpp.mutate()} disabled={!oppTitle || createOpp.isPending}>
-              {isKm ? '+ បន្ថែមឱកាសលក់' : '+ Add Opportunity'}
-            </Button>
           </div>
           {oppView === 'kanban' ? (
             <KanbanBoard

@@ -125,7 +125,7 @@ export function Tooltip({
             role="tooltip"
             style={{ top: coords.top, left: coords.left }}
             className={cn(
-              'pointer-events-none fixed z-[120] max-w-[260px] rounded-md border border-border/60 bg-foreground px-2.5 py-1 text-[11px] font-medium leading-snug text-background shadow-lg',
+              'pointer-events-none fixed z-[120] max-w-xs rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg dark:border-border dark:bg-popover dark:text-popover-foreground khmer-safe',
               transformClass,
               className
             )}
@@ -153,21 +153,21 @@ export function Button({
   tooltip?: string;
 }) {
   const variants: Record<string, string> = {
-    default: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92 active:scale-[0.99]',
-    primary: 'bg-primary text-primary-foreground shadow-sm hover:opacity-92 active:scale-[0.99]',
-    destructive: 'bg-destructive text-white shadow-sm hover:opacity-92',
-    danger: 'bg-destructive text-white shadow-sm hover:opacity-92',
-    outline: 'border border-border bg-card text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground',
-    secondary: 'bg-secondary text-secondary-foreground hover:opacity-88',
+    default: 'border border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
+    primary: 'border border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
+    destructive: 'border border-destructive bg-destructive text-white shadow-sm hover:bg-destructive/90',
+    danger: 'border border-destructive bg-destructive text-white shadow-sm hover:bg-destructive/90',
+    outline: 'border border-input bg-background text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground hover:border-primary/40',
+    secondary: 'border border-border bg-secondary text-secondary-foreground shadow-sm hover:bg-accent hover:text-accent-foreground hover:border-primary/30',
     ghost: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-    success: 'bg-success text-white shadow-sm hover:opacity-92',
+    success: 'border border-success bg-success text-white shadow-sm hover:opacity-90',
   };
   const sizes: Record<string, string> = {
     default: 'h-9 px-4 py-2 text-sm rounded-lg',
     md: 'h-9 px-3.5 text-xs rounded-lg',
-    sm: 'h-8 rounded-md px-3 text-xs',
+    sm: 'h-8 rounded-lg px-3 text-xs',
     xs: 'h-7 rounded-md px-2.5 text-xs',
-    lg: 'min-h-[44px] rounded-lg px-6 text-sm',
+    lg: 'min-h-[48px] rounded-lg px-5 text-sm',
     icon: 'h-9 w-9 p-0 rounded-lg',
     iconSm: 'h-7 w-7 p-0 rounded-md',
   };
@@ -177,7 +177,7 @@ export function Button({
       disabled={disabled}
       aria-label={props['aria-label'] || (typeof children !== 'string' ? tooltip : undefined)}
       className={cn(
-        'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+        'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
         variants[variant],
         sizes[size],
         className
@@ -204,8 +204,9 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   ({ className, ...props }, ref) => (
     <input
       ref={ref}
+      data-slot="input"
       className={cn(
-        'flex h-9 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-1 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-50',
+        'flex h-9 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 disabled:opacity-50',
         className
       )}
       {...props}
@@ -653,10 +654,19 @@ export function DropdownButton({
 }
 
 /* ─────────────────────────── CARDS & MODAL ─────────────────────────── */
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+export function Card({
+  className,
+  interactive = false,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }) {
   return (
     <div
-      className={cn('rounded-xl border bg-card text-card-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.04)]', className)}
+      data-slot="card"
+      className={cn(
+        'rounded-xl border border-border bg-card text-card-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.04)]',
+        interactive && 'transition-all hover:-translate-y-px hover:border-primary/30 hover:shadow-md',
+        className
+      )}
       {...props}
     />
   );
@@ -713,7 +723,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -723,27 +733,29 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl',
+          'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl',
           maxW
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
-          <div>
-            <h3 className="text-base font-semibold text-card-foreground">{title}</h3>
-            {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+        <div className="flex items-start justify-between gap-4 border-b border-border bg-muted/50 px-6 py-4">
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold text-card-foreground khmer-safe">{title}</h3>
+            {description && <p className="mt-0.5 text-xs text-muted-foreground khmer-safe">{description}</p>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="cursor-pointer rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
+          <Tooltip content="Close (Esc)" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </Tooltip>
         </div>
-        <div className="flex-1 overflow-y-auto p-5 scrollbar-thin">{children}</div>
+        <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/40 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/40 px-6 py-3.5">
             {footer}
           </div>
         )}
@@ -898,13 +910,13 @@ export function PageHeader({
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3">
         {Icon && (
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary ring-1 ring-primary/15">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary">
             <Icon className="size-5" />
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
-          {description && <p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">{description}</p>}
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground khmer-safe">{title}</h1>
+          {description && <p className="mt-1 max-w-3xl text-sm text-muted-foreground khmer-safe">{description}</p>}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -915,7 +927,9 @@ export function PageHeader({
 export function StatCard({
   label,
   value,
+  subvalue,
   hint,
+  footer,
   icon: Icon,
   tone = 'default',
   trend,
@@ -923,37 +937,40 @@ export function StatCard({
 }: {
   label: string;
   value: React.ReactNode;
+  subvalue?: React.ReactNode;
   hint?: string;
+  footer?: React.ReactNode;
   icon?: React.ComponentType<{ className?: string }>;
   tone?: 'default' | 'success' | 'warning' | 'danger' | 'info' | 'gold';
   trend?: { value: string; up?: boolean };
   className?: string;
 }) {
-  const ring = {
-    default: 'bg-accent text-primary ring-primary/15',
-    success: 'bg-success-soft text-success ring-success/20',
-    warning: 'bg-warning-soft text-warning ring-warning/20',
-    danger: 'bg-danger-soft text-danger ring-danger/20',
-    info: 'bg-info-soft text-info ring-info/20',
-    gold: 'bg-gold/15 text-gold-foreground ring-gold/25',
+  const badgeTone = {
+    default: 'bg-accent text-primary',
+    success: 'bg-success-soft text-success',
+    warning: 'bg-warning-soft text-warning',
+    danger: 'bg-danger-soft text-danger',
+    info: 'bg-info-soft text-info',
+    gold: 'bg-gold/15 text-gold-foreground',
   }[tone];
   return (
     <Card
+      interactive
       className={cn(
-        'relative h-full overflow-hidden bg-gradient-to-b from-card to-muted/30 p-4 transition-all hover:border-primary/30',
+        'relative h-full overflow-hidden bg-gradient-to-b from-card to-muted/30 p-4',
         className
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+        <p className="text-[13px] font-medium text-muted-foreground khmer-safe">{label}</p>
         {Icon && (
-          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg ring-1', ring)}>
+          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', badgeTone)}>
             <Icon className="size-4" />
           </span>
         )}
       </div>
       <div className="mt-2 flex items-baseline gap-2">
-        <div className="text-2xl font-semibold tracking-tight tabular">{value}</div>
+        <div className="text-[1.65rem] leading-tight font-semibold tracking-tight text-foreground tabular">{value}</div>
         {trend && (
           <span
             className={cn(
@@ -965,7 +982,9 @@ export function StatCard({
           </span>
         )}
       </div>
-      {hint && <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{hint}</p>}
+      {subvalue && <p className="mt-0.5 text-xs font-medium text-muted-foreground tabular khmer-safe">{subvalue}</p>}
+      {hint && !subvalue && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground khmer-safe">{hint}</p>}
+      {footer && <div className="mt-2.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">{footer}</div>}
     </Card>
   );
 }
@@ -987,14 +1006,14 @@ export function Section({
 }) {
   return (
     <Card className={cn('flex flex-col overflow-hidden', className)}>
-      <CardHeader className={cn('pb-3', flush && 'border-b border-border pb-3.5')}>
-        <div>
-          <CardTitle>{title}</CardTitle>
-          {description && <CardDescription className="mt-0.5">{description}</CardDescription>}
+      <div className="flex flex-wrap items-start justify-between gap-2 px-5 pt-4 pb-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold tracking-tight text-foreground khmer-safe">{title}</h2>
+          {description && <p className="mt-0.5 text-xs text-muted-foreground khmer-safe">{description}</p>}
         </div>
         {actions}
-      </CardHeader>
-      {flush ? <div className="flex-1">{children}</div> : <CardContent className="flex-1">{children}</CardContent>}
+      </div>
+      {flush ? <div className="flex-1 border-t border-border">{children}</div> : <div className="flex-1 px-5 pb-5">{children}</div>}
     </Card>
   );
 }

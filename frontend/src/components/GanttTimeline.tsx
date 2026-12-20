@@ -41,7 +41,7 @@ export function GanttTimeline({
   isKm: boolean;
 }) {
   const [quarter, setQuarter] = useState<'ALL' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('ALL');
-  const year = projects[0]?.start_date?.slice(0, 4) || '2026';
+  const year = projects[0]?.start_date?.slice(0, 4) || String(new Date().getFullYear());
 
   const qBounds: Record<typeof quarter, [string, string, string[]]> = {
     ALL: [`${year}-01-01`, `${year}-12-31`, MONTHS_2026],
@@ -93,8 +93,10 @@ export function GanttTimeline({
           ) : (
             <div className="divide-y relative">
               {projects.map((p) => {
-                const startPct = toDayOffset(p.start_date, winStartMs, winSpanMs);
-                const endPct = toDayOffset(p.end_date || `${year}-12-31`, winStartMs, winSpanMs);
+                const pStart = p.start_date || `${year}-01-01`;
+                const pEnd = p.end_date || `${year}-12-31`;
+                const startPct = toDayOffset(pStart, winStartMs, winSpanMs);
+                const endPct = toDayOffset(pEnd, winStartMs, winSpanMs);
                 const widthPct = Math.max(4, endPct - startPct);
                 const projTasks = tasks.filter((t) => t.project_id === p.id);
 
@@ -117,15 +119,15 @@ export function GanttTimeline({
                         <div
                           className="relative h-5 rounded-full bg-primary/85 text-[10px] font-mono text-primary-foreground flex items-center px-2 shadow-sm overflow-hidden whitespace-nowrap"
                           style={{ marginLeft: `${startPct}%`, width: `${Math.min(100 - startPct, widthPct)}%` }}
-                          title={`${p.start_date} → ${p.end_date || 'Open'}`}
+                          title={`${pStart} → ${p.end_date || 'Open'}`}
                         >
-                          {p.start_date.slice(5)} → {(p.end_date || `${year}-12-31`).slice(5)}
+                          {pStart.slice(5)} → {pEnd.slice(5)}
                         </div>
                       </div>
                     </div>
 
                     {projTasks.map((t) => {
-                      const due = t.due_date || p.end_date || p.start_date;
+                      const due = t.due_date || pEnd || pStart;
                       const duePct = toDayOffset(due, winStartMs, winSpanMs);
                       const taskLeft = Math.max(startPct, duePct - 10);
                       const taskWidth = Math.max(5, duePct - taskLeft);

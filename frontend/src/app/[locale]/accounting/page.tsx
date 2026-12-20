@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
-import { Calculator } from 'lucide-react';
+import { Calculator, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { DataTable } from '@/components/DataTable';
 import { ErpShell } from '@/components/ErpShell';
-import { Alert, Badge, Button, Card, Input, PageHeader, Select, StatusBadge } from '@/components/ui/primitives';
+import { Alert, Badge, Button, Card, Input, Modal, PageHeader, Select, StatusBadge } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/api';
 
 interface CoaRow {
@@ -40,6 +40,7 @@ export default function AccountingPage() {
   const [amount, setAmount] = useState('100.0000');
   const [desc, setDesc] = useState('');
   const [closingRate, setClosingRate] = useState('0.00024500');
+  const [jeModalOpen, setJeModalOpen] = useState(false);
   const [fxMsg, setFxMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -161,15 +162,21 @@ export default function AccountingPage() {
           title={t('title')}
           description={t('desc')}
           actions={
-            tb && (
-              <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-xs shadow-sm">
-                <span className="text-muted-foreground">{t('trialBalance')}:</span>
-                <strong className="tabular">Dr ${Number(tb.total_debit).toFixed(2)}</strong>
-                <span>=</span>
-                <strong className="tabular">Cr ${Number(tb.total_credit).toFixed(2)}</strong>
-                <Badge tone={tb.balanced ? 'success' : 'danger'}>{tb.balanced ? t('balanced') : t('unbalanced')}</Badge>
-              </div>
-            )
+            <div className="flex flex-wrap items-center gap-2">
+              {tb && (
+                <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-xs shadow-sm">
+                  <span className="text-muted-foreground">{t('trialBalance')}:</span>
+                  <strong className="tabular">Dr ${Number(tb.total_debit).toFixed(2)}</strong>
+                  <span>=</span>
+                  <strong className="tabular">Cr ${Number(tb.total_credit).toFixed(2)}</strong>
+                  <Badge tone={tb.balanced ? 'success' : 'danger'}>{tb.balanced ? t('balanced') : t('unbalanced')}</Badge>
+                </div>
+              )}
+              <Button onClick={() => setJeModalOpen(true)}>
+                <Plus className="size-4" />
+                {t('postJe')}
+              </Button>
+            </div>
           }
         />
 
@@ -197,37 +204,61 @@ export default function AccountingPage() {
           )}
         </Card>
 
-        <Card className="p-4">
+        <Modal open={jeModalOpen} onClose={() => setJeModalOpen(false)} title={t('postJe')} size="lg">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              postJe.mutate();
+              postJe.mutate(undefined, { onSuccess: () => setJeModalOpen(false) });
             }}
-            className="grid gap-3 sm:grid-cols-5"
+            className="grid gap-4 sm:grid-cols-2"
           >
-            {coa && coa.length > 0 ? (
-              <Select
-                value={drAcct}
-                onChange={setDrAcct}
-                options={coa.map((a) => ({ value: a.code, label: `Dr: ${a.code} — ${a.name_en}` }))}
-              />
-            ) : (
-              <Input value={drAcct} onChange={(e) => setDrAcct(e.target.value)} placeholder={t('debitCode')} />
+            {err && (
+              <div className="sm:col-span-2">
+                <Alert tone="danger">{err}</Alert>
+              </div>
             )}
-            {coa && coa.length > 0 ? (
-              <Select
-                value={crAcct}
-                onChange={setCrAcct}
-                options={coa.map((a) => ({ value: a.code, label: `Cr: ${a.code} — ${a.name_en}` }))}
-              />
-            ) : (
-              <Input value={crAcct} onChange={(e) => setCrAcct(e.target.value)} placeholder={t('creditCode')} />
-            )}
-            <Input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={tCommon('amount')} />
-            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={tCommon('description')} />
-            <Button type="submit">{t('postJe')}</Button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('debitCode')}</label>
+              {coa && coa.length > 0 ? (
+                <Select
+                  value={drAcct}
+                  onChange={setDrAcct}
+                  options={coa.map((a) => ({ value: a.code, label: `Dr: ${a.code} — ${a.name_en}` }))}
+                />
+              ) : (
+                <Input value={drAcct} onChange={(e) => setDrAcct(e.target.value)} placeholder={t('debitCode')} />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{t('creditCode')}</label>
+              {coa && coa.length > 0 ? (
+                <Select
+                  value={crAcct}
+                  onChange={setCrAcct}
+                  options={coa.map((a) => ({ value: a.code, label: `Cr: ${a.code} — ${a.name_en}` }))}
+                />
+              ) : (
+                <Input value={crAcct} onChange={(e) => setCrAcct(e.target.value)} placeholder={t('creditCode')} />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{tCommon('amount')} (USD)</label>
+              <Input type="number" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={tCommon('amount')} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">{tCommon('description')}</label>
+              <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={tCommon('description')} required />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+              <Button type="button" variant="outline" onClick={() => setJeModalOpen(false)}>
+                {isKm ? 'បោះបង់' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={postJe.isPending}>
+                {postJe.isPending ? 'Posting...' : t('postJe')}
+              </Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t('postedJournals')}</h2>

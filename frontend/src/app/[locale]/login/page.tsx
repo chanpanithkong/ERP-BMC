@@ -3,11 +3,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Building2, Calculator, Loader2, LockKeyhole, PackageCheck, ScrollText, ShieldCheck } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Alert, Button, Input } from '@/components/ui/primitives';
-import { usePathname, useRouter } from '@/i18n/routing';
+import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { apiFetch, AuthUserSession, saveAuthSession } from '@/lib/api';
 
 const loginSchema = z.object({
@@ -26,6 +26,16 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [oidcConfigured, setOidcConfigured] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/v1/auth/sso/providers')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.oidc_configured) setOidcConfigured(true);
+      })
+      .catch(() => {});
+  }, []);
 
   const features = [
     { icon: Calculator, title: t('feat1Title'), text: t('feat1Text') },
@@ -38,8 +48,10 @@ export default function LoginPage() {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors },
   } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
+  const selectedUsername = watch('username_or_email');
 
   const onSubmit = async (data: LoginForm) => {
     setError(null);
@@ -132,8 +144,8 @@ export default function LoginPage() {
             <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
           </div>
 
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="mt-1 mb-7 text-sm text-muted-foreground">{t('subtitle')}</p>
+          <h1 className="text-2xl font-semibold tracking-tight khmer-safe">{t('title')}</h1>
+          <p className="mt-1 mb-7 text-sm text-muted-foreground khmer-safe">{t('subtitle')}</p>
 
           {error && (
             <Alert tone="danger" className="mb-4">
@@ -151,7 +163,12 @@ export default function LoginPage() {
             </div>
 
             <div className="grid gap-1.5">
-              <label className="text-sm font-medium">{t('password')}</label>
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium">{t('password')}</label>
+                <Link href="/reset-password" className="text-xs font-medium text-primary hover:underline">
+                  {locale === 'km' ? 'ភ្លេចពាក្យសម្ងាត់?' : 'Forgot password?'}
+                </Link>
+              </div>
               <Input
                 className="h-10"
                 type="password"
@@ -171,18 +188,25 @@ export default function LoginPage() {
               {loading ? <Loader2 className="animate-spin" /> : <LockKeyhole />}
               <span>{t('submit')}</span>
             </Button>
+            {oidcConfigured && (
+              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-center text-xs text-muted-foreground">
+                {locale === 'km' ? 'Enterprise OIDC SSO ត្រូវបានបើកដំណើរការ' : 'Enterprise OIDC SSO Configured (/api/v1/auth/sso/callback)'}
+              </div>
+            )}
           </form>
 
-          <div className="mt-6 rounded-xl border bg-muted/40 p-3.5 text-xs">
-            <p className="font-medium text-foreground">{t('quickDemo')}</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">{t('demoHint')}</p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+          <div className="mt-6 border-t border-border pt-4">
+            <p className="mb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase khmer-safe">
+              {t('quickDemo')}
+            </p>
+            <p className="mb-2.5 text-[11px] text-muted-foreground khmer-safe">{t('demoHint')}</p>
+            <div className="grid grid-cols-2 gap-1.5">
               {[
-                { label: 'Admin', u: 'admin', p: 'Admin@2026!' },
-                { label: 'Finance', u: 'finance', p: 'Finance@2026!' },
-                { label: 'Accountant', u: 'accountant', p: 'Acct@2026!' },
-                { label: 'Cashier', u: 'cashier', p: 'Cashier@2026!' },
-                { label: 'Payroll', u: 'payroll', p: 'Payroll@2026!' },
+                { label: 'Admin', role: 'Full System', u: 'admin', p: 'Admin@2026!' },
+                { label: 'Finance', role: 'AR, AP & GL', u: 'finance', p: 'Finance@2026!' },
+                { label: 'Accountant', role: 'GDT Tax & Books', u: 'accountant', p: 'Acct@2026!' },
+                { label: 'Cashier', role: 'POS & Cash', u: 'cashier', p: 'Cashier@2026!' },
+                { label: 'Payroll', role: 'HR & NSSF', u: 'payroll', p: 'Payroll@2026!' },
               ].map((acc) => (
                 <button
                   key={acc.u}
@@ -191,9 +215,14 @@ export default function LoginPage() {
                     setValue('username_or_email', acc.u);
                     setValue('password', acc.p);
                   }}
-                  className="cursor-pointer rounded-md border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary/40 hover:bg-accent"
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                    selectedUsername === acc.u
+                      ? 'border-primary/40 bg-accent text-accent-foreground'
+                      : 'border-border bg-card text-foreground hover:bg-muted/50'
+                  }`}
                 >
-                  {acc.label}
+                  <div className="text-xs font-medium">{acc.label}</div>
+                  <div className="text-[10.5px] text-muted-foreground">{acc.role}</div>
                 </button>
               ))}
             </div>

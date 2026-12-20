@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { FiscalCalendarWorkspace } from '@/components/FiscalCalendarWorkspace';
 
-export default function Page() {
-  return <SrsResourceWorkspace route='/org/fiscal-calendar' />;
+export default function FiscalCalendarPage() {
+  return <FiscalCalendarWorkspace mode="calendar" />;
 }

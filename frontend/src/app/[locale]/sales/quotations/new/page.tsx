@@ -1,5 +1,5 @@
-import { SrsResourceWorkspace } from '@/components/SrsResourceWorkspace';
+import { CommercialDocumentWorkspace } from '@/components/CommercialDocumentWorkspace';
 
-export default function NewPage() {
-  return <SrsResourceWorkspace route='/sales/quotations' initialCreateOpen />;
+export default function NewQuotationPage() {
+  return <CommercialDocumentWorkspace mode="quotation" initialCreateOpen />;
 }
